@@ -5,9 +5,8 @@
 
 ---
 
-## 0. 이걸 꼭 보시오.
-
-### 이 폴더가 만드는 것
+## 0. 사전 정의 요소.
+### 이 폴더에서 만드는 것
 Docker 안에 쿠버네티스 노드 3개(RTX 3070 8GB / RTX 3050 6GB / GTX 1050 Ti 4GB 흉내)를 만들고, 각 노드에 실제 클러스터와 같은 **GPU 라벨과 `nvidia.com/gpu` 자원**을 붙인다.
 
 | 노드 | 라벨 `nvidia.com/gpu.product` | `gpu.memory` | `nvidia.com/gpu` | `vram-mib` (B3용) |
@@ -15,8 +14,6 @@ Docker 안에 쿠버네티스 노드 3개(RTX 3070 8GB / RTX 3050 6GB / GTX 1050
 | agent-0 | `NVIDIA-GeForce-RTX-3070-SHARED` | 8192 | 4 | 7936 |
 | agent-1 | `NVIDIA-GeForce-RTX-3050-SHARED` | 6144 | 4 | 5888 |
 | agent-2 | `NVIDIA-GeForce-GTX-1050-Ti-SHARED` | 4096 | 4 | 3840 |
-
-### 이 폴더가 하지 않는 것
 - 실제 GPU 연산, 실제 모델 서버는 없음. 파드는 `sleep`하는 더미 이미지다. 배치와 스케줄링 흐름만 검증할 것.
 - 제품 라벨 문자열은 **추정값**이다. 실제 클러스터의 값을 확인한 뒤 `gpus.json`에서 고칠 것.
 
