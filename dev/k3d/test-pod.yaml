@@ -1,0 +1,22 @@
+# 더미 서버 파드: 실제 모델을 띄우지 않고 llama-server 인자만 흉내 낸다.
+# extender는 컨테이너 args에서 -m, -c를 읽으므로 args에 약속 A 형식을 그대로 넣는다.
+# 사용: kubectl --context k3d-gpu-sim apply -f test-pod.yaml
+# 스케줄러를 바꾸려면 schedulerName 줄의 주석을 풀고 이름을 지정(약속 C).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dummy-3b
+  labels: {app: dummy}
+spec:
+  restartPolicy: Never
+  # schedulerName: sched-p1
+  containers:
+  - name: llama
+    image: busybox:1.36
+    # sh -c 뒤에 오는 args는 단순 위치 인자로 무시된다(실제로는 sleep만 실행).
+    command: ["sh", "-c", "sleep 3600"]
+    args: ["-m", "/models/qwen2.5-3b-instruct-q4_k_m.gguf", "-c", "4096",
+           "-np", "4", "-ngl", "all", "--fit", "off", "-fa", "on", "-ub", "512", "--metrics"]
+    resources:
+      requests: {cpu: 50m, memory: 32Mi, nvidia.com/gpu: 1}
+      limits: {memory: 64Mi, nvidia.com/gpu: 1}
