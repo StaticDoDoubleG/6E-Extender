@@ -7,9 +7,9 @@
 
 ---
 
-## 0. 이걸 꼭 보시오.
+## 0. 사전 정의 요소
 
-### 이도원이 만드는 것
+### 만드는 것
 쿠버네티스가 "이 파드 어느 노드에 둘까?"라고 물을 때 대답하는 프로그램, **extender** 1개와 비교용 kube-scheduler 설정 3개.
 
 | 동사 | 하는 일 |
@@ -19,9 +19,6 @@
 | Bind | 파드를 실제로 **배치하고 장부에 기록**한다(동시에 여러 파드가 와도 VRAM을 두 번 배정하지 않게) |
 
 그리고 비교용 kube-scheduler 3개(A: b1·b2·b3, B: p1, C: p2)를 설정해 띄운다.
-
-### 이도원이 만들지 않는 것
-- 프로파일 표(강윤원), 실험 자동화·그래프(조보연), 클러스터·VPN·모니터링 구축(최준원)
 - 기본 스케줄러(k3s 내장)는 건드리지 말 것. 보조 스케줄러만 `team-sched`에 띄운다.
 
 ### 일정과 완료 기준
@@ -32,8 +29,6 @@
 | 11 | 실제 클러스터 연동, 실제 프로파일 표로 교체, P1 완성, S1 실험 | 실제 클러스터에서 S1 실행 시 CUDA OOM 0건 (G1) |
 | 12 | Prioritize, 스케줄러 C, P2 완성 | 설계서 4절의 3가지 비교 순서가 단위 테스트로 검증됨 |
 | 13 | 안정화, 지표 정리, 시연용 k3d 구성 | extender 처리 시간 100 ms 이하 (락 대기 제외, G9) |
-
-> **막히면 혼자 2시간 이상 붙잡지 말 것.** 상태를 적어서 팀 채널에 공유할 것.
 
 ---
 
@@ -72,7 +67,7 @@
 
 ---
 
-## 4. 모르겠으면 읽어라! (공식 문서)
+## 4. 참고 자료
 - 스케줄러 extender 개요: [KEP-1819 Scheduler Extender](https://www.kubernetes.dev/resources/keps/1819/)
 - extender 요청·응답 타입: [k8s.io/kube-scheduler/extender/v1](https://pkg.go.dev/k8s.io/kube-scheduler/extender/v1) (Go 사용 시)
 - 스케줄러 설정(`extenders`, `nodeCacheCapable`, `managedResources`): [kube-scheduler Configuration (v1)](https://kubernetes.io/docs/reference/config-api/kube-scheduler-config.v1/)
