@@ -7,16 +7,13 @@
 
 ---
 
-## 0. 이걸 꼭 보시오.
+## 0. 사전 정의 요소
 
-### 조보연이 만드는 것
+### 만드는 것
 5가지 방식(B1, B2, B3, P1, P2)을 **같은 조건에서 자동으로** 돌리고, 누가 얼마나 나은지 숫자로 보여 주는 도구. **버튼 하나로 정해진 실험 전체가 돌고 결과 표가 나오는 것**이 목표다.
-
-### 조보연이 만들지 않는 것
-- 프로파일 표(강윤원), 스케줄러(이도원), 클러스터·노드 설정(최준원)
 - 모델이 답을 잘하는지는 평가하지 않음. 시스템 지표만 볼 것.
 
-### 조보연이 하는 일
+### 할 일
 1. **배포기**: 시나리오(S1~S5)대로 `exp`에 파드를 띄우고 지운다. 구성별 파드 템플릿(B1·P1·P2는 `schedulerName`만, B2는 배치 규칙, B3는 `vram-mib` 요청)이 필요하다.
 2. **부하 생성기**: 포아송 도착, 입력 128~512 토큰, 출력 256 토큰(`n_predict` 256, `ignore_eos`), 시드 고정. TTFT와 TPOT를 기록한다.
 3. **실행 순서 관리**: **한 번에 한 구성만** 실행하고 회차 사이에 `exp`를 비운다. B2 실험은 한데 묶어 실행하고 노드 설정 전환 단계를 앞뒤에 넣는다.
@@ -32,10 +29,6 @@
 | 12~13 | S2·S3·S5 야간 자동 실험 (전체 약 43시간 분량) | 실패한 회차 재시도, 중간 저장이 동작함 |
 | 14~15 | 분석, 테스트 계획서·결과서, 시연 영상 | G1~G9 판정표 완성 |
 
-> **막히면 혼자 2시간 이상 붙잡지 말 것.** 상태를 적어서 팀 채널에 공유할 것.
-
----
-
 ## 1. 받는 것과 주는 것
 
 | 받는 것 | 주는 사람 | 개발 중에는 |
@@ -50,7 +43,7 @@
 
 ---
 
-## 2. 모르겠으면 읽어라! (공식 문서)
+## 2. 참고 자료
 - 파드·Job 개념: [Pods](https://kubernetes.io/docs/concepts/workloads/pods/), [Jobs](https://kubernetes.io/docs/concepts/workloads/controllers/job/)
 - 라벨·노드 선택·분산 규칙(B2 템플릿): [Assigning Pods to Nodes](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/), [Pod Topology Spread Constraints](https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/)
 - 확장 자원 요청(B3 템플릿): [Resource Management for Pods and Containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)
