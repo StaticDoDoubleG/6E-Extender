@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GPU 프로파일 표 (약속 B)",
+  "description": "프로파일러(강윤원)가 만들고 스케줄러(이도원)와 평가(조보연)가 읽는다. 행의 배열.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["model", "gpu", "ctx", "vram_mib", "corunners"],
+    "additionalProperties": false,
+    "properties": {
+      "model": { "enum": ["qwen2.5-0.5b", "qwen2.5-1.5b", "qwen2.5-3b"] },
+      "gpu": { "enum": ["rtx3070", "rtx3050-6g", "gtx1050ti"] },
+      "ctx": { "enum": [2048, 4096, 8192, 16384, 32768] },
+      "vram_mib": { "type": "integer", "minimum": 1, "description": "파드 하나의 VRAM(MiB). 프로세스별 GPU 메모리 실측" },
+      "corunners": {
+        "type": "array",
+        "maxItems": 3,
+        "items": { "enum": ["qwen2.5-0.5b", "qwen2.5-1.5b", "qwen2.5-3b"] },
+        "description": "같은 GPU에서 함께 도는 다른 파드들의 모델(중복 허용, 순서 무관, 알파벳순으로 정렬해 저장). 혼자면 []"
+      },
+      "tok_per_s": { "type": ["number", "null"], "description": "이 파드의 초당 생성 토큰(동시 요청 4개 합계). VRAM만 잰 행은 null" },
+      "tpot_ms": { "type": ["number", "null"], "description": "요청당 TPOT P95(ms), 서버 timings.predicted_per_token_ms 기준. 1/tok_per_s 아님" },
+      "ttft_ms": { "type": ["number", "null"], "description": "첫 토큰까지 시간(ms)" }
+    }
+  }
+}
