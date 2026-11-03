@@ -4,7 +4,7 @@
 
 ---
 
-## 0. 이걸 꼭 보시오.
+## 0. 사전 정의 요소
 
 ### 변경 규칙
 1. 바꾸고 싶은 사람은 이유와 영향을 적어 팀 채널에 올릴 것.
@@ -36,7 +36,7 @@ llama-server -m <모델> -c <컨텍스트 길이> -np 4 -ngl all --fit off -fa o
 
 ---
 
-## 4. 모르겠으면 읽어라!
+## 4. 참고 자료
 - 스키마 문법: [JSON Schema 입문](https://json-schema.org/understanding-json-schema)
 - 스케줄러 이름과 다중 스케줄러: [Configure Multiple Schedulers](https://kubernetes.io/docs/tasks/extend-kubernetes/configure-multiple-schedulers/)
 - llama.cpp 서버 인자: [llama.cpp 서버 README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
