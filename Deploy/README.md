@@ -7,14 +7,9 @@
 
 ---
 
-## 0. 이걸 꼭 보시오.
-
-### 최준원이 만드는 것
+## 0. 사전 정의 요소
+### 만드는 것
 GPU 3장(RTX 3070 8GB, RTX 3050 6GB, GTX 1050 Ti 4GB)을 하나의 k3s 클러스터로 묶고, 시분할을 켜고, 팀원이 안전하게 쓰게 하는 환경. 팀 전체가 이 위에서 일하므로 **가장 먼저 끝나야 하는 일**이다.
-
-### 최준원이 만들지 않는 것
-- 서버 설정·프로파일 표(강윤원), extender(이도원), 실험 자동화(조보연)
-- 각자의 배포 요구사항은 받아서 도와줄 것.
 
 ### 일정과 완료 기준
 
@@ -24,8 +19,6 @@ GPU 3장(RTX 3070 8GB, RTX 3050 6GB, GTX 1050 Ti 4GB)을 하나의 k3s 클러스
 | 10 | 모니터링(Prometheus·Grafana), GPU 지표 수집기 | 프로세스별 VRAM이 Prometheus에서 읽힘 |
 | 11 | B2 전환 스크립트, B3 자원 광고 | 평가 하네스가 호출해 전환 가능 |
 | 12~13 | 실험 기간 운영(노드를 실험 전용으로 유지), 장애 대응 | 야간 자동 실험이 끊기지 않음 |
-
-> **막히면 혼자 2시간 이상 붙잡지 말 것.** 상태를 적어서 팀 채널에 공유할 것.
 
 ---
 
@@ -62,7 +55,7 @@ Deploy/
 
 ---
 
-## 3. 모르겠으면 읽어라! (공식 문서)
+## 3. 참조 요소
 - Proxmox GPU 패스스루: [PCI Passthrough](https://pve.proxmox.com/wiki/PCI_Passthrough)
 - NVIDIA 컨테이너 툴킷: [Installation Guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
 - k3s: [Requirements](https://docs.k3s.io/installation/requirements), [문서 홈](https://docs.k3s.io/)
@@ -74,13 +67,3 @@ Deploy/
 
 ---
 
-## 4. 반드시 지킬 것
-- 클러스터는 외부에 공개하지 않는다. 팀원은 WireGuard로 들어와 **API(6443)와 Grafana(3000)만** 쓴다. 차단은 서버 방화벽에서 할 것.
-- 팀원 네임스페이스는 Pod Security `baseline`이라 `hostPath`·privileged가 막힌다. 이 때문에 모델 파일 전달 방법을 팀장이 제공해야 한다.
-- 토큰은 7일마다 재발급할 것.
-- 실험 기간에는 세 GPU 노드를 실험 외 용도로 쓰지 말 것.
-
----
-
-## 5. 완료 판정
-「클러스터 접근 안내」 1.12의 확인 체크리스트 7개를 모두 통과할 것.
