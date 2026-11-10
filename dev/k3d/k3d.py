@@ -8,12 +8,14 @@
 
 안전장치: 모든 kubectl 호출에 --context k3d-<이름>을 명시한다.
 (실제 GPU 클러스터의 kubeconfig가 있어도 거기에는 아무것도 하지 않는다.)
-필요: Docker 실행 중, k3d, kubectl(1.24 이상: --subresource 사용)
+필요: Docker 실행 중, k3d, kubectl 1.36.x (--subresource 사용)
 """
+import argparse
 import json
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -79,15 +81,34 @@ def fake_gpus():
             {"op": "add", "path": "/status/capacity/vram-mib", "value": str(vram)},
         ])
         kubectl("patch", "node", node, "--subresource=status", "--type=json", "-p", patch)
+        # Kubelet이 capacity를 allocatable에 비동기로 반영할 때까지 기다린다.
+        # 스케줄러에 GPU 칸이 보이기 전에 준비 완료로 보고하지 않는다.
+        deadline = time.monotonic() + 60
+        while True:
+            result = kubectl("get", "node", node, "-o", "json", capture=True)
+            allocatable = json.loads(result.stdout)["status"].get("allocatable", {})
+            if allocatable.get("nvidia.com/gpu") == str(rep) and allocatable.get("vram-mib") == str(vram):
+                break
+            if time.monotonic() >= deadline:
+                sys.exit(f"{node}: GPU allocatable 반영이 지연됩니다. 노드 상태를 확인하세요.")
+            time.sleep(1)
         print(f"  → {node}: {spec['gpu']} (VRAM {mem} MiB, 칸 {rep}, vram-mib {vram})")
 
 
-def up():
+def up(allow_cgroup_v1=False, servers_memory=None, agents_memory=None):
     need("docker"); need("k3d"); need("kubectl")
     if cluster_exists():
         print(f"클러스터 '{NAME}'가 이미 있습니다. 자원/라벨만 다시 등록합니다.")
     else:
-        run(["k3d", "cluster", "create", "--config", str(HERE / "k3d-config.yaml")])
+        command = ["k3d", "cluster", "create", "--config", str(HERE / "k3d-config.yaml"),
+                   "--kubeconfig-switch-context=false"]
+        if allow_cgroup_v1:
+            command.extend(["--k3s-arg", "--kubelet-arg=fail-cgroupv1=false@server:*",
+                            "--k3s-arg", "--kubelet-arg=fail-cgroupv1=false@agent:*"])
+        for flag, value in [("--servers-memory", servers_memory), ("--agents-memory", agents_memory)]:
+            if value:
+                command.extend([flag, value])
+        run(command)
     kubectl("wait", "--for=condition=Ready", "node", "--all", "--timeout=180s")
     fake_gpus()
     status()
@@ -114,6 +135,15 @@ def down():
 
 if __name__ == "__main__":
     cmds = {"up": up, "fake": fake_gpus, "status": status, "down": down}
-    if len(sys.argv) != 2 or sys.argv[1] not in cmds:
-        sys.exit(__doc__)
-    cmds[sys.argv[1]]()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=cmds)
+    parser.add_argument("--allow-cgroup-v1", action="store_true", help="검증용 노드의 cgroup v1 호환 옵션")
+    parser.add_argument("--servers-memory", help="서버 노드별 Docker 메모리 상한(예: 2g)")
+    parser.add_argument("--agents-memory", help="에이전트 노드별 Docker 메모리 상한(예: 768m)")
+    args = parser.parse_args()
+    if args.command != "up" and (args.allow_cgroup_v1 or args.servers_memory or args.agents_memory):
+        parser.error("클러스터 생성 옵션은 up에만 사용할 수 있습니다.")
+    if args.command == "up":
+        up(args.allow_cgroup_v1, args.servers_memory, args.agents_memory)
+    else:
+        cmds[args.command]()

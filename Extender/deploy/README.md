@@ -1,6 +1,6 @@
 # 비교용 스케줄러·P1·P2 배포 검토본
 
-팀 인프라 담당과 검토할 배포 구성이다. 2026-11-10 로컬 k3s VM에서 분리된 네임스페이스·테스트 이미지·local PV 경로를 사용하는 사본으로 Deployment, Service DNS, ServiceAccount, PV/PVC, 초기화 Job, ConfigMap 볼륨 갱신과 수동 해제를 검증했다. 실제 GPU가 없어 테스트 사본에서는 managedResources를 생략했다. [검증 기록](../VALIDATION.md)의 적용 차이와 남은 범위를 확인한다. 팀 클러스터의 원본 설정과 실제 GPU 경로는 별도 검증이 필요하다.
+팀 인프라 담당과 검토할 배포 구성이다. 2026-11-10 로컬 k3s VM에서 분리된 네임스페이스·테스트 이미지·local PV 경로를 사용하는 사본으로 Deployment, Service DNS, ServiceAccount, PV/PVC, 초기화 Job, ConfigMap 볼륨 갱신과 수동 해제를 검증했다. 해당 VM 사본에서는 managedResources를 생략했으며, 이후 k3d에서는 이를 유지하고 가짜 GPU 확장 자원 요청으로 P1/P2 배치를 검증했다. [검증 기록](../VALIDATION.md)의 적용 차이와 남은 범위를 확인한다. 팀 클러스터의 설정과 실제 GPU 경로는 별도 검증이 필요하다.
 
 ## 사전 조건
 
@@ -80,7 +80,7 @@ kubectl -n team-sched rollout status deployment/scheduler-p2 --timeout=120s
 
 Extender는 Pod의 ServiceAccount를 사용한다. kubeconfig와 개인 토큰을 이미지나 ConfigMap에 넣지 않는다. 스케줄러 권한은 저장소의 `docs/cluster-access.md` 1.6 정의를 재사용했다.
 
-P1·P2 매니페스트에는 `managedResources`가 있으므로 GPU를 요청하지 않는 더미 파드는 Extender 호출 검증에 사용할 수 없다. 로컬 VM 검증은 이 조건을 생략한 테스트용 설정을 사용했다.
+P1·P2 매니페스트에는 `managedResources`가 있으므로 GPU를 요청하지 않는 더미 파드는 Extender 호출 검증에 사용할 수 없다. 로컬 VM 검증은 이 조건을 생략한 테스트용 설정을 사용했다. 이후 k3d에서는 이 설정을 유지하고 가짜 GPU 확장 자원을 광고한 뒤 `nvidia.com/gpu: 1`을 요청하는 더미 파드로 호출·배치를 확인했다. 실제 device plugin과 GPU 할당은 별도 검증 대상이다.
 
 ## 프로파일 갱신
 

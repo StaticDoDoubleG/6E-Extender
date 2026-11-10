@@ -1,6 +1,6 @@
 # 로컬 검증 기록
 
-검증일은 2026-11-05(KST)다. 아래 Kubernetes 결과는 사용자가 VM 콘솔에서 실행해 공유한 출력에 근거한다.
+검증은 2026-11-05부터 2026-11-10(KST)까지 진행했다. 첫 절은 사용자가 VM 콘솔에서 공유한 출력에 근거하며, 이후 직접 실행한 검증은 날짜별 후속 절에 기록했다. 최신 k3d 결과는 마지막 절을 확인한다.
 
 ## 환경과 범위
 
@@ -151,10 +151,10 @@ Oracle은 [VirtualBox와 Hyper-V의 동시 사용 성능 문제](https://docs.or
 
 VM에서 load average가 30~40까지 상승하고 SSH 타임아웃·노드 NotReady·watch 재연결이 반복됐다. 응답 회복 후 적용 여부를 확인하고 재개했으며, 원인을 Extender로 확정하지 않았다. 이 환경의 소수 호출로 처리 지연 P95 목표를 판정하지 않는다.
 
-- 현재 Ready 노드는 manager 1대다. 새 영속 구현의 P2 두 노드 선택 변화는 아직 재검증하지 않았다.
-- 실제 GPU 자원 요청·device plugin·시분할 슬롯·VRAM·CUDA OOM·TPOT 정확도는 미검증이다.
+- 이 VM 회차의 Ready 노드는 manager 1대였다. 이후 새 영속 구현의 P2 다중 노드 선택은 아래 k3d 회차에서 검증했다.
+- 실제 device plugin·시분할 슬롯·VRAM·CUDA OOM·TPOT 정확도는 미검증이다. GPU 자원 요청과 managedResources 연결은 이후 가짜 확장 자원으로 검증했다.
 - 재부팅 후 기존 SQLite 장부·local PV 보존은 확인했다. 쓰기 도중의 디스크 전원 장애, 노드 단절의 fencing 및 팀 저장소에서는 별도 검증이 필요하다.
-- race detector와 저장소 Dockerfile의 전체 빌드 단계 검증은 남아 있다.
+- race detector는 남아 있다. 저장소 Dockerfile의 전체 빌드는 이후 k3d 회차에서 통과했다.
 
 ## 커밋 전 검토 반영 후 검증 (2026-11-10)
 
@@ -186,3 +186,56 @@ VM에서 load average가 30~40까지 상승하고 SSH 타임아웃·노드 NotRe
 이 회차에서 라벨 복원 명령부터 배치 확인까지 약 1.389초, 503 경로 복원부터 확인까지 약 1.003초였다. 소수 기능 검증 표본이며 VM 시간 지연이 관측된 환경이므로 지연 상한이나 G9 성능 보장으로 사용하지 않는다. 이번 장애 복구 및 노드 변경 이벤트 경로에서는 별도의 재시도 유도 없이 진행됐다. CPU·메모리·taint 각각의 변경 시나리오를 별도로 실행한 것은 아니며, 기본 스케줄러 필터를 다시 거친다는 점을 nodeSelector로 확인했다. 이벤트 없는 내부 장부 변경만으로 즉시 재처리되는지, 무이벤트 대기의 주기 재평가 지연은 이번 시험으로 보장하지 않는다.
 
 결과는 VM의 results/scheduler-retry-1794297764/summary.json과 results/scheduler-retry-check.log, 실행 스크립트는 container-check/scheduler_retry_check.py에 보관했다. 종료 후 전용 네임스페이스·스케줄러 컨테이너·native Extender·API 프록시 제거, 임시 선택 라벨 제거와 GPU memory=8192 원상 복원을 확인했다. 결과와 장부 파일은 보존했다.
+
+## k3d 3개 가짜 GPU 노드 검증 (2026-11-10)
+
+### 환경과 적용 차이
+
+Windows Docker Desktop 4.27.1, Docker Engine 25.0.2 (desktop-linux), k3d 5.9.0, kubectl/kube-scheduler 1.36.5, k3s v1.36.5-k3s1을 사용했다. 서버 1개·에이전트 3개가 모두 Ready였다. 서버 메모리 상한은 2g, 에이전트는 각각 768m였다. 구형 Docker의 cgroup v1에서 Kubernetes 1.36이 기동을 거부해 검증 노드에만 `--kubelet-arg=fail-cgroupv1=false`를 추가했다. 호스트 가상화·보안 설정은 변경하지 않았다.
+
+저장소 Dockerfile 전체 빌드가 통과했다. 이미지 `gpu-extender:k3d-check`의 로컬 ID는 `sha256:0250f9f34e66ae25f7020aab4e7998a46ace4ab2bd5e0c6be8275e759fe31ad7`이다. Extender와 kube-scheduler 이미지를 k3d 노드에 import했다.
+
+`Extender/deploy`의 매니페스트를 사용하되 저장 노드를 `k3d-gpu-sim-server-0`, Extender 이미지를 위 테스트 태그로 치환했다. team-sched/exp, local PV/PVC, 초기화 Job, 비루트 UID 65532, ServiceAccount/RBAC, Service DNS 및 읽기 전용 루트 파일시스템을 유지했다. P1/P2의 managedResources도 유지했고, 모든 더미 파드는 `nvidia.com/gpu: 1`을 요청했다. 에이전트마다 GPU 4칸과 VRAM 라벨을 광고했다. 실제 device plugin은 설치하지 않았다.
+
+Contracts 원본은 변경하지 않았다. 세 번째 GPU의 P2 후보를 만들기 위해 샘플 표의 사본에 다음 **합성 테스트 행**만 추가했다. 실측값 또는 팀 프로파일로 사용하지 않는다.
+
+```json
+{"model":"qwen2.5-3b","gpu":"gtx1050ti","ctx":4096,"vram_mib":2250,"corunners":[],"tok_per_s":60.0,"tpot_ms":160.0,"ttft_ms":500.0}
+```
+
+### 관측 결과
+
+| 항목 | 결과 |
+|---|---|
+| 새 클러스터 생성 | up → 4개 노드 Ready → GPU allocatable 반영 완료 |
+| 배포 | 초기화 Job Complete, Extender·비교용·P1·P2 Deployment 모두 rollout 성공 |
+| 비교용 스케줄러 | sched-b1/b2/b3 파드 각각 Running; B2 분산 정책 전체나 B3 VRAM 요청 성능 평가를 의미하지 않음 |
+| P1 8개 일괄 제출 | 6 Running·2 Pending, 3070에 3개·3050에 2개·1050 Ti에 1개 |
+| P1 장부 | 각각 6732/4316/2250 MiB, confirmed 6개, storage_errors=0, 락 만료 0 |
+| Extender Deployment 재시작 | 새 Pod UID 확인, 같은 PVC에서 6732/4316/2250 MiB·confirmed 6개 복원 |
+| 용량 반환 | Running 1개 정상 삭제 후 Pending 1개가 해당 노드에 배치, 다시 6 Running·1 Pending |
+| 정상 정리 | 더미 파드 삭제 후 활성 VRAM·장부 항목 지표 행 없음 |
+| P2 빈 노드 점수 | 실제 HTTP Prioritize 응답: 3070=10, 3050=5, 1050 Ti=0 |
+| P2 실제 스케줄러 배치 | 첫 파드 3070, 두 번째 파드 3050; 장부 2244/2158 MiB |
+| P2 호출 | 재시작 이후 Prioritize 4회 중 직접 점수 조회 2회·실제 스케줄러 2회, prioritize_errors=0 |
+| 최종 상태 | ready=1, storage_errors=0, 활성 점유 없음 확인 후 테스트 클러스터 삭제 |
+
+P2에서는 세 노드 모두 성능 표가 있어 후보가 될 수 있었고, TPOT=160ms인 합성 1050 Ti 후보도 0점을 반환했다. SLO 위반 예측은 점수 요소이며 그 자체로 Filter 거부 조건이 아님을 확인했다. 동거 상태의 1050 Ti 조합은 표에 없으므로 이 회차로 해당 조합의 점수까지 검증한 것은 아니다.
+
+재시작 후 기존 port-forward가 종료된 Pod를 계속 가리켜 첫 지표 요청이 실패했다. 기존 연결 종료 후 새 Pod로 port-forward를 다시 열어 복원 값을 확인했다. Extender 장부 복구 실패는 아니었다.
+
+### 재현 순서와 증거
+
+별도 KUBECONFIG 파일과 Docker context desktop-linux를 사용해 개인 kubeconfig context를 바꾸지 않았다. 핵심 순서는 다음과 같다.
+
+1. `python dev/k3d/k3d.py up --allow-cgroup-v1 --servers-memory 2g --agents-memory 768m` (cgroup v2에서는 호환 옵션 생략).
+2. Dockerfile 빌드와 `k3d image import`, 위 합성 프로파일 ConfigMap 생성.
+3. 배포 안내대로 전용 저장 디렉터리 준비, PV/PVC·장부 ID·초기화 Job·Extender·스케줄러 적용.
+4. GPU를 요청하는 busybox 파드의 schedulerName을 전환하며 위 표의 배치·지표를 대조.
+5. 정상 삭제와 빈 활성 장부 확인 후 `python dev/k3d/k3d.py down`.
+
+실행 스크립트는 로컬 작업공간의 `tmp/k3d_check.py`, 원본 증거는 Windows 임시 폴더의 `extender-k3d-check`에 보관했다. `p1-burst.json`, `p1-burst.metrics`, `p1-restart.metrics`, `p1-replacement.json`, `p2-scores.json`, `p2-placement.json`, `p2.metrics`, `synthetic-profile.json`, `extender-final.log`를 포함한다. 임시 폴더의 kubeconfig는 접속 정보이므로 커밋하지 않는다. 클러스터 삭제로 테스트 장부 볼륨은 제거했으며 팀·VM의 기존 장부는 변경하지 않았다.
+
+### 남은 범위
+
+이 결과는 스케줄링·영속 복구 기능 검증이다. 실제 GPU/device plugin/시분할 할당, 모델 로딩과 CUDA OOM, VRAM 오차 및 TPOT 예측 정확도, 팀 저장소의 장애 복구, race detector와 G9 처리 지연 평가는 남아 있다. 첫 P1 burst에서 Bind 6회 중 5회만 100ms 이하였고 1회는 250ms 초과·1초 이하였다. 작은 표본이므로 P95나 G9 통과로 판정하지 않으며 실제 평가 환경에서 측정해야 한다.
