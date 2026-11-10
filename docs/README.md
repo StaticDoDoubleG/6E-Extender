@@ -31,6 +31,8 @@
 | 우리가 뭘 만드는지, 누가 뭘 맡았는지 | `briefing.md` |
 | 왜 이 문제인지, 무엇으로 증명하는지 | `proposal.md` |
 | extender를 어떻게 구현하는지 | `extender-design.md` |
+| extender를 실행·배포·복구하는 방법 | [`Extender/README.md`](../Extender/README.md), [`deploy/README.md`](../Extender/deploy/README.md), [`RECOVERY.md`](../Extender/RECOVERY.md) |
+| 로컬 기능 검증 결과와 아직 검증하지 않은 범위 | [`VALIDATION.md`](../Extender/VALIDATION.md) |
 | 클러스터에 어떻게 접속하는지 | `cluster-access.md` 2부 |
 | 클러스터를 어떻게 만들었는지 | `prebuild-repro.md`, `network-build.md` |
 | 교수님 질문에 어떻게 답하는지 | `report/midterm-qna.md` |
@@ -59,6 +61,7 @@ docs/
 - 수치는 출처를 함께 적을 것: 제안서의 사전 측정값은 `proposal.md` 3.5절, 실험 결과는 `data/results/`의 `run_id`.
 - 다른 문서의 내용을 복사하지 말고 **절 번호로 가리킬 것.** (예: 「설계서 3.5」) 같은 내용이 두 곳에 있으면 한쪽만 고쳐져 어긋난다.
 - 약속 A·B·C의 정의는 `Contracts/`가 기준이다. 문서와 다르면 `Contracts/`를 따를 것.
+- 제안서는 목표·평가 방법, 상세 설계서는 현재 스케줄러 동작, 실행·복구 안내는 운영 절차를 설명한다. 동작을 보완하면 관련 설명과 링크를 함께 갱신한다. 중간보고 자료와 검증 기록의 과거 결과는 당시 구현의 이력으로 읽고, 현재 검증 범위는 `Extender/VALIDATION.md`의 최신 절을 확인한다.
 - 문서를 바꾸면 바꾼 사람이 이 표의 관리자에게 알릴 것.
 - 문서 안에서 다른 문서를 「…」로 부르는 이름은 위 표의 파일과 같은 문서를 가리킨다.
 

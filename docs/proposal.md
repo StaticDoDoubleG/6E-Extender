@@ -203,15 +203,15 @@ CPU·메모리 요청, 토폴로지 분산, 어피니티는 기본 스케줄러�
   - 처리량 측정 조건: 같은 GPU의 모든 파드에 파드당 동시 요청 4개(= 슬롯 수)의 폐루프 부하를 60초 동안 걸고, 파드별 출력 tokens/s와 서버가 기록한 요청별 토큰당 생성 시간(`timings.predicted_per_token_ms`)의 P95를 기록한다(포화 부하). 파드 처리량은 동시에 처리하는 요청 4개의 합이므로 요청당 TPOT는 1/t가 아니라 약 4/t가 되며, 이 환산 대신 p를 직접 측정한다. 각 구성을 5회 반복한다.
 - **스케줄러 extender**:
   - 입력: 파드의 모델과 컨텍스트 길이는 extender가 받은 파드 스펙에서 llama-server 실행 인자(`-m`, `-c`)를 읽어 얻는다. 별도 라벨이나 VRAM 선언은 필요 없다. GPU 종류와 VRAM 용량은 NVIDIA GPU Feature Discovery의 노드 라벨(`nvidia.com/gpu.product`, `nvidia.com/gpu.memory`[MiB])에서 읽는다. 시분할을 켜면 `gpu.product`에 `-SHARED`가 붙으므로 이를 제거해 GPU 종류로 쓴다.
-  - Filter: 노드(=GPU)에 이미 배치된 파드들과 새 파드의 예측 VRAM에 각각 오차 한도 δ(128 MiB)를 더한 합이 GPU 용량에서 여유분(256 MiB)을 뺀 값 이하인 노드만 통과시킨다. 즉 Σ(v_i + δ) + (v + δ) ≤ `gpu.memory` − 256 MiB이다. 파드당 예측 오차가 G2 범위 안이면 GPU당 파드가 4개여도 오차가 누적되어 용량을 넘지 않는다.
+  - Filter: 노드(=GPU)의 기존 활성 점유와 새 파드의 예측 VRAM에 각각 오차 한도 δ(128 MiB)를 더한 합이 GPU 용량에서 여유분(256 MiB)을 뺀 값 이하인 노드만 통과시킨다. 즉 Σ(v_i + δ) + (v + δ) ≤ `gpu.memory` − 256 MiB이다. 기존 활성 점유에는 배치 확정 전의 영속 예약과 종료 미확인 항목도 포함하며, 같은 UID는 한 번만 센다. 파드당 예측 오차가 G2 범위 안이면 GPU당 파드가 4개여도 오차가 누적되어 용량을 넘지 않는다. P2는 Prioritize 계산에 필요한 성능값을 대체값까지 구할 수 없는 후보도 제외한다. TPOT가 SLO를 넘는 후보는 제외하지 않고 아래 순위 계산에 반영한다.
   - Prioritize: 후보 GPU g마다 다음 세 값을 이 순서로 비교해(사전식) 작은 쪽을 우선한다.
     1. 배치 후 예상 요청당 TPOT가 SLO(100 ms)를 넘는 파드 수. 새 파드는 p(m,g,C), 기존 파드 i는 p(m_i,g,C_i+{m})로 예측한다(C_i는 C에서 i 자신을 뺀 목록). 포화 부하에서 측정한 값이므로 보수적인 예측이다.
     2. 정규화 처리량 손실: 새 파드의 손실 1 − t(m,g,C)/t(m,g*,∅)과 기존 파드들의 추가 손실 Σ(t(m_i,g,C_i) − t(m_i,g,C_i+{m}))/t(m_i,g*,∅)의 합. 모든 값을 기준 GPU 단독 처리량으로 나누므로, 비어 있는 느린 GPU와 파드가 있는 빠른 GPU를 같은 척도로 비교한다.
     3. 배치 후 VRAM 사용률(균형)
     - 순위 1위에 10점, 2위에 5점, 3위에 0점을 주고, 세 값이 모두 같은 후보는 같은 점수를 준다.
-  - 배치 기록과 경쟁 조건 처리: kube-scheduler는 파드를 하나씩 배치하지만 바인딩은 비동기로 실행되므로, 다음 파드의 Filter 요청이 직전 파드의 바인딩보다 먼저 올 수 있다. extender는 bind 동사를 구현해 파드를 apiserver에 직접 바인딩하면서 자체 배치 기록을 갱신하고, 한 파드의 Filter 응답 뒤에는 그 파드의 bind 요청이 올 때까지(최대 2초) 다른 파드의 Filter 요청을 대기시켜 VRAM 이중 배정을 막는다. Filter 결과 후보가 없으면 즉시 대기를 푼다. 파드 삭제·실패는 쿠버네티스 API 감시(watch)로 반영하고, extender가 재시작하면 노드에 배정된 GPU 파드 목록을 API에서 읽어 기록을 다시 만든다.
-  - 스케줄러 설정: `filterVerb`, `prioritizeVerb`, `bindVerb`를 등록하고 `managedResources`에 `nvidia.com/gpu`를 지정하며 `ignorable: false`, `nodeCacheCapable: true`, `httpTimeout`은 락 최대 대기(2초)보다 길게 둔다. P2는 기본 점수 플러그인을 끈 프로필에서 동작해 extender 점수만으로 노드를 정한다. Prioritize 호출이 실패하면 스케줄러가 기본 점수로 진행하므로 실패 횟수를 지표로 기록한다.
-  - VRAM은 NVML 실측이 아니라 프로파일 예측값으로 장부에 기록해 판단을 결정적으로 만들고, 예측 정확도는 G2로 따로 검증한다. 프로파일 표에 없는 동거 구성은 같은 GPU·같은 파드 수에서 측정된 가장 나쁜 처리량으로 대신하고 그 횟수를 기록한다.
+  - 배치 기록과 경쟁 조건 처리: kube-scheduler는 파드를 하나씩 배치하지만 바인딩은 비동기로 실행되므로, 다음 Filter가 직전 Bind보다 먼저 올 수 있다. extender는 Filter–Bind 게이트의 한 번 유지시간을 2초로 설정하고, Bind 직전 용량 재검사와 SQLite 영속 예약으로 만료 이후의 경쟁도 보호한다. API Bind는 예약 저장 후 실행하고 결과를 장부와 대조한다. 후보 0개면 게이트를 풀되 기존 예약은 유지한다. 삭제·실패 이벤트만으로 점유를 해제하지 않고 신뢰할 수 있는 종료 보고를 확인하며, 재시작 시에는 영속 장부와 API 배치를 병합한다. 미완료 배치는 extender의 직접 재전송 대신 kube-scheduler 재시도로 기본 배치 검사를 다시 거친다. 세부 상태·저장소·수동 해제·전체 대기시간의 범위는 [상세 설계서 3.4~3.5절](extender-design.md#34-배치-장부)을 따른다.
+  - 스케줄러 설정: P1은 `filterVerb`·`bindVerb`, P2는 여기에 `prioritizeVerb`를 등록한다. `managedResources`에 `nvidia.com/gpu`를 지정하며 `ignorable: false`, `nodeCacheCapable: true`, `httpTimeout`은 게이트 한 번의 유지시간(2초)보다 길게 둔다. P2는 기본 점수 플러그인을 끈 프로필에서 동작해 extender 점수만으로 노드를 정한다. Prioritize 오류만으로 배치가 중단되지는 않으므로 실패 횟수를 기록하고 해당 실험의 유효성을 확인한다. 누락된 성능값으로 P2가 점수 없이 배치되는 일을 줄이기 위해 Filter와 Bind에서도 성능 계산 가능 여부를 확인한다.
+  - VRAM은 NVML 실측이 아니라 프로파일 예측값으로 장부에 기록해 판단을 결정적으로 만들고, 예측 정확도는 G2로 따로 검증한다. 프로파일 표에 없는 동거 구성은 같은 대상 모델·GPU·동거자 수의 유효한 행에서 처리량 최솟값과 TPOT 최댓값을 사용하고 조회 횟수를 기록한다. 대체 가능한 행도 없으면 P2 후보를 제외하며, P1의 VRAM 판단은 유지한다.
   - 비교 구성용 스케줄러는 3개를 띄운다. kube-scheduler의 extender 설정은 한 스케줄러의 모든 프로필에 공통으로 적용되므로, extender를 쓰지 않는 스케줄러 A(프로필 B1·B2·B3), filter·bind만 쓰는 스케줄러 B(P1), filter·prioritize·bind를 쓰는 스케줄러 C(P2)로 나눈다. 실험 파드는 `schedulerName`으로 구성을 고른다.
 - **모니터링**: Prometheus, Grafana, NVML 기반 GPU 지표(인프라 운영), llama.cpp 서버 지표.
 
