@@ -1,0 +1,47 @@
+# Run only for explicit first installation, before starting the Deployment.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gpu-extender-ledger-init
+  namespace: team-sched
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: REPLACE_STORAGE_NODE
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: initialize
+          image: gpu-extender:review
+          imagePullPolicy: IfNotPresent
+          args:
+            - -init-ledger
+            - -ledger=/var/lib/extender/ledger.db
+            - -ledger-id=$(LEDGER_ID)
+          env:
+            - name: LEDGER_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: gpu-extender-ledger-settings
+                  key: ledger-id
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: ledger
+              mountPath: /var/lib/extender
+      volumes:
+        - name: ledger
+          persistentVolumeClaim:
+            claimName: gpu-extender-ledger

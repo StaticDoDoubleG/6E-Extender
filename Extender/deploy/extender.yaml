@@ -1,0 +1,142 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gpu-extender
+  namespace: team-sched
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: gpu-extender-node-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: gpu-extender-node-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: gpu-extender-node-reader
+subjects:
+  - kind: ServiceAccount
+    name: gpu-extender
+    namespace: team-sched
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gpu-extender
+  namespace: exp
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/binding"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gpu-extender
+  namespace: exp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gpu-extender
+subjects:
+  - kind: ServiceAccount
+    name: gpu-extender
+    namespace: team-sched
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gpu-extender
+  namespace: team-sched
+spec:
+  selector:
+    app: gpu-extender
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpu-extender
+  namespace: team-sched
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gpu-extender
+  template:
+    metadata:
+      labels:
+        app: gpu-extender
+    spec:
+      serviceAccountName: gpu-extender
+      nodeSelector:
+        kubernetes.io/hostname: REPLACE_STORAGE_NODE
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: extender
+          image: gpu-extender:review
+          imagePullPolicy: IfNotPresent
+          args:
+            - -listen=:8080
+            - -namespace=exp
+            - -profile=/etc/gpu-profile/profile.json
+            - -ledger=/var/lib/extender/ledger.db
+            - -ledger-id=$(LEDGER_ID)
+          env:
+            - name: LEDGER_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: gpu-extender-ledger-settings
+                  key: ledger-id
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: profile
+              mountPath: /etc/gpu-profile
+              readOnly: true
+            - name: ledger
+              mountPath: /var/lib/extender
+      volumes:
+        - name: ledger
+          persistentVolumeClaim:
+            claimName: gpu-extender-ledger
+        - name: profile
+          configMap:
+            name: gpu-profile
