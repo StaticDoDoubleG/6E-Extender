@@ -154,7 +154,7 @@ VM에서 load average가 30~40까지 상승하고 SSH 타임아웃·노드 NotRe
 - 이 VM 회차의 Ready 노드는 manager 1대였다. 이후 새 영속 구현의 P2 다중 노드 선택은 아래 k3d 회차에서 검증했다.
 - 실제 device plugin·시분할 슬롯·VRAM·CUDA OOM·TPOT 정확도는 미검증이다. GPU 자원 요청과 managedResources 연결은 이후 가짜 확장 자원으로 검증했다.
 - 재부팅 후 기존 SQLite 장부·local PV 보존은 확인했다. 쓰기 도중의 디스크 전원 장애, 노드 단절의 fencing 및 팀 저장소에서는 별도 검증이 필요하다.
-- race detector는 남아 있다. 저장소 Dockerfile의 전체 빌드는 이후 k3d 회차에서 통과했다.
+- 이 VM 회차에서 남았던 race detector는 마지막 절의 Linux 컨테이너 검사에서 통과했다. 저장소 Dockerfile의 전체 빌드도 이후 k3d 회차에서 통과했다.
 
 ## 커밋 전 검토 반영 후 검증 (2026-11-10)
 
@@ -168,7 +168,7 @@ VM에서 load average가 30~40까지 상승하고 SSH 타임아웃·노드 NotRe
 - 기존 장부·경합·장애 테스트를 유지하면서 백그라운드 Bind 금지, 스케줄러의 반복 요청·원래 노드 후보 복귀, 불확실한 종료, P2 성능 누락을 검증했다.
 - go vet, Windows 빌드, CGO 없는 Linux/amd64 빌드 통과.
 - 모든 배포 YAML과 내장 스케줄러 설정의 구문·프로필명·B2 GPU 점수 자원·Extender 연결 관계 확인.
-- git diff --check 통과. race detector 및 실제 GPU 평가는 기존 미검증 범위를 유지한다.
+- git diff --check 통과. 당시 미검증이던 race detector는 마지막 절에서 통과했다. 실제 GPU 평가는 남아 있다.
 
 ### 실제 kube-scheduler v1.36.5 재시도
 
@@ -238,4 +238,19 @@ P2에서는 세 노드 모두 성능 표가 있어 후보가 될 수 있었고, 
 
 ### 남은 범위
 
-이 결과는 스케줄링·영속 복구 기능 검증이다. 실제 GPU/device plugin/시분할 할당, 모델 로딩과 CUDA OOM, VRAM 오차 및 TPOT 예측 정확도, 팀 저장소의 장애 복구, race detector와 G9 처리 지연 평가는 남아 있다. 첫 P1 burst에서 Bind 6회 중 5회만 100ms 이하였고 1회는 250ms 초과·1초 이하였다. 작은 표본이므로 P95나 G9 통과로 판정하지 않으며 실제 평가 환경에서 측정해야 한다.
+이 결과는 스케줄링·영속 복구 기능 검증이다. 실제 GPU/device plugin/시분할 할당, 모델 로딩과 CUDA OOM, VRAM 오차 및 TPOT 예측 정확도, 팀 저장소의 장애 복구와 G9 처리 지연 평가는 남아 있다. race detector는 아래 후속 검사에서 통과했다. 첫 P1 burst에서 Bind 6회 중 5회만 100ms 이하였고 1회는 250ms 초과·1초 이하였다. 작은 표본이므로 P95나 G9 통과로 판정하지 않으며 실제 평가 환경에서 측정해야 한다.
+
+## Linux race detector 검사 (2026-11-10)
+
+Docker Desktop의 Linux/amd64 컨테이너에서 Go 1.26.2, GCC 12.2.0, CGO_ENABLED=1로 실행했다. Windows의 32비트 MinGW는 변경하지 않았다. 저장소를 `/workspace`에 읽기 전용으로 연결하고 `/workspace/Extender`에서 다음 명령을 수행했다.
+
+```bash
+CGO_ENABLED=1 GOMAXPROCS=2 go test -race -p 1 -count=1 -timeout=10m -v ./...
+```
+
+- 상위 테스트 28개 PASS, subprocess 도우미 TestCrashWriter 1개 SKIP, 패키지 결과 PASS·exit=0·6.983초.
+- 도우미는 TestLedgerSurvivesAbruptExit가 같은 race 계측 실행 파일의 별도 프로세스로 호출한다.
+- 동시 스케줄러 재시도, 동시 Bind, API 응답 유실, 영속 장부·재기동 복구, 프로파일 갱신을 포함했다. 데이터 레이스 보고는 없었다.
+- 최초 이미지 빌드에서는 배포용 `.dockerignore`가 테스트 파일을 제외하여 `[no test files]`가 출력됐다. 이를 통과 근거로 사용하지 않고, 테스트와 Contracts를 포함한 실제 저장소 마운트로 재실행한 위 결과를 사용했다.
+
+검사용 이미지는 golang:1.26.2-bookworm 기반 `gpu-extender:race-check`이며 실행 컨테이너에는 CPU 2개·메모리 3g 상한을 적용하고 종료 후 자동 제거했다. 원본 로그는 로컬 작업공간의 `tmp/extender-race-check.log`에 보관했다. 실행된 테스트 경로에서 레이스가 검출되지 않았다는 결과이며, 모든 실행 순서에 대한 무경합 증명이나 처리 지연 평가를 의미하지 않는다. GPU·팀 클러스터 통합 검증 범위는 그대로 남아 있다.
