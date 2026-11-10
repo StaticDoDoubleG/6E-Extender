@@ -1,0 +1,146 @@
+"""Offline CLI: plan, render, demo and analyze. No cluster or network operations."""
+
+import argparse
+import json
+from pathlib import Path
+import random
+import sys
+
+from core import (CONFIGS, arrival_trace, experiment_plan, initial_pods, pod_manifest,
+                  request_rates, request_summary, validate_settings)
+from storage import (ARTIFACTS, SCHEMA_VERSION, SUMMARY_FIELDS, completed_summary, digest,
+                     expected_runs, file_hash, load_summaries, output_lock, read_experiment,
+                     read_json, timestamp, write_csv, write_json, write_text)
+
+ROOT = Path(__file__).resolve().parent
+REVISION = "offline-1"
+SOURCE_FILES = ("harness.py", "core.py", "storage.py", "analysis.py")
+
+
+def synthetic_run(settings, seed):
+    """Same trace AND outcomes for every configuration: this mock has no scheduler model."""
+    pods = initial_pods()
+    order = list(pods)
+    random.Random(f"pod-order:{seed}").shuffle(order)
+    rates = request_rates(pods, settings["mock_solo_tok_s"],
+                          settings["mock_capacity_tok_s"], settings["rho"])
+    trace = arrival_trace(pods, rates, seed, settings["warmup_s"] + settings["measure_s"])
+    rng = random.Random(f"outcomes:{seed}")
+    running = {pod["name"]: rng.random() >= .12 for pod in pods}
+    rows = []
+    for event in trace:
+        if event["at_s"] < settings["warmup_s"]:
+            continue
+        status = "ok" if running[event["pod"]] else "not_running"
+        raw_ttft = rng.uniform(100, 3400) if status == "ok" else None
+        rows.append(dict(event, status=status, ttft_raw_ms=raw_ttft,
+                         rtt_median_ms=10 if raw_ttft is not None else None,
+                         ttft_ms=raw_ttft - 10 if raw_ttft is not None else None,
+                         tpot_ms=rng.uniform(15, 120) if status == "ok" else None))
+    return order, running, trace, rows
+
+
+def run_demo(out, settings):
+    validate_settings(settings)
+    provenance = dict(settings=settings, python=sys.version, revision=REVISION,
+                      sources={name: file_hash(ROOT / name) for name in SOURCE_FILES})
+    fingerprint = digest(provenance)
+    with output_lock(out) as out:
+        manifest_path = out / "experiment.json"
+        if manifest_path.exists():
+            manifest = read_experiment(out)
+            if manifest["fingerprint"] != fingerprint:
+                raise ValueError("Settings/source/Python changed: choose a NEW output directory with --out")
+        else:
+            if any(out.glob("mock-*")):
+                raise ValueError("Run artifacts exist without experiment.json; choose a new output directory")
+            manifest = dict(schema_version=SCHEMA_VERSION, backend="mock", synthetic=True,
+                            created_at=timestamp(), fingerprint=fingerprint, settings=settings,
+                            provenance=provenance,
+                            note="SYNTHETIC DEMO; not scheduler performance evidence")
+            write_json(manifest_path, manifest)
+
+        runs = expected_runs(settings)
+        unexpected = {p.name for p in out.glob("mock-*") if p.is_dir()} - {r[0] for r in runs}
+        if unexpected:
+            raise ValueError(f"Unexpected run folders: {sorted(unexpected)}")
+        # Validate ALL completed runs before resuming or replacing any incomplete run.
+        cached = {identifier: completed_summary(out, manifest, identifier, config, seed)
+                  for identifier, config, seed in runs}
+        completed = skipped = 0
+        for identifier, config, seed in runs:
+            if cached[identifier] is not None:
+                skipped += 1
+                continue
+            folder = out / identifier
+            folder.mkdir(exist_ok=True)
+            meta = dict(run_id=identifier, config=config, scheduler_name=f"sched-{config}",
+                        seed=seed, fingerprint=fingerprint, backend="mock", synthetic=True,
+                        status="running", started_at=timestamp(),
+                        note="No real scheduler, GPU, HTTP request or wall-clock wait")
+            write_json(folder / "meta.json", meta)
+            try:
+                order, running, trace, rows = synthetic_run(settings, seed)
+                write_json(folder / "trace.json", trace)
+                write_text(folder / "requests.jsonl", "".join(
+                    json.dumps(row, allow_nan=False) + "\n" for row in rows))
+                summary = dict(run_id=identifier, config=config, scenario="S2", gpu_set="3gpu",
+                               rho=settings["rho"], seed=seed, backend="mock", synthetic=True,
+                               pods_planned=len(order), pods_running=sum(running.values()),
+                               **request_summary(rows), cuda_oom=None, restarts=None,
+                               gpu_utilization=None, extender_ms=None)
+                write_json(folder / "summary.json", summary)
+                meta.update(status="completed", finished_at=timestamp(),
+                            pod_order=[pod["name"] for pod in order], mock_running=running,
+                            files={name: file_hash(folder / name) for name in ARTIFACTS})
+                write_json(folder / "meta.json", meta)
+                completed += 1
+            except Exception as exc:
+                meta.update(status="failed", error=str(exc), finished_at=timestamp())
+                write_json(folder / "meta.json", meta)
+                raise
+        summaries = load_summaries(out, manifest)
+        write_csv(out / "summary.csv", summaries, SUMMARY_FIELDS)
+        return dict(completed=completed, skipped=skipped, total=len(summaries))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("plan", "render", "demo", "analyze"))
+    parser.add_argument("--out", type=Path, default=ROOT / "outputs" / "demo",
+                        help="Default: beside harness.py, outputs/demo; relative overrides use your working directory")
+    parser.add_argument("--settings", type=Path, default=ROOT / "settings.demo.json",
+                        help="Settings for plan/demo (analyze uses saved experiment settings)")
+    args = parser.parse_args(argv)
+    out = args.out.resolve()
+    try:
+        if args.command == "demo":
+            print(json.dumps(run_demo(out, read_json(args.settings))))
+        elif args.command == "analyze":
+            from analysis import analyze
+            print(json.dumps(analyze(out)))
+        else:
+            settings = validate_settings(read_json(args.settings)) if args.command == "plan" else None
+            with output_lock(out) as out:
+                if args.command == "plan":
+                    runs = experiment_plan(settings["seeds"])
+                    write_json(out / "plan.json", dict(
+                        execution="plan-only", runs=runs, total=len(runs),
+                        excluded=["S4: profiler-owned sweep"],
+                        prerequisites=["Complete measured profiles", "Validated 2gpu pod list",
+                                       "S3 lifecycle events", "Real cluster backend and all schedulers"]))
+                    print(f"Wrote {len(runs)} planned runs; none executed.")
+                else:
+                    for config in ("b1", "p1", "p2"):
+                        write_json(out / f"dummy-{config}.json", dict(apiVersion="v1", kind="List", items=[
+                            pod_manifest(pod, config, f"dry-{config}") for pod in initial_pods()]))
+                    print("Rendered B1/P1/P2 dummy JSON only; no kubectl invocation.")
+        print(f"Output: {out}")
+        return 0
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
