@@ -107,7 +107,10 @@ def run_demo(out, settings):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("plan", "render", "demo", "analyze", "k3d-smoke",
-                                            "k3d-deploy", "k3d-failure", "show-config"))
+                                            "k3d-deploy", "k3d-failure", "show-config", "preflight"))
+    parser.add_argument("--scheduler-deployment", help="Preflight: namespace/name of scheduler Deployment")
+    parser.add_argument("--server-url", help="Preflight: reachable llama-server base URL")
+    parser.add_argument("--model", help="Preflight: expected served model ID")
     parser.add_argument("--run-config", type=Path, help="Cluster execution settings (JSON)")
     parser.add_argument("--out", type=Path,
                         help="Output root (default: Harness/outputs/demo, or data/results for k3d commands)")
@@ -120,9 +123,18 @@ def main(argv=None):
         run_config = None
         if args.run_config:
             from run_config import load_run_config
-            if args.command != "show-config" and not args.command.startswith("k3d-"):
-                raise ValueError("--run-config applies to show-config and k3d commands")
+            if args.command not in ("show-config", "preflight") and not args.command.startswith("k3d-"):
+                raise ValueError("--run-config applies to show-config, preflight and k3d commands")
             run_config = load_run_config(args.run_config)
+        if args.command != "preflight" and any((args.scheduler_deployment, args.server_url, args.model)):
+            raise ValueError("Probe options require preflight")
+        if args.command == "preflight":
+            from preflight import preflight
+            if not run_config:
+                raise ValueError("preflight requires --run-config")
+            report = preflight(run_config, args.scheduler_deployment, args.server_url, args.model)
+            print(json.dumps(report, indent=2))
+            return 0 if report["passed"] else 1
         if args.command == "show-config":
             if not run_config:
                 raise ValueError("show-config requires --run-config")

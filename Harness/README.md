@@ -216,7 +216,7 @@ Get-ChildItem data/results/meta/*.json | ForEach-Object {
 
 기존 단일 Pod 기록은 backend=k3d, gpu=simulated, workload=busybox로 식별한다. 실제 GPU 분석기에는 result_kind=performance_experiment, backend=real_gpu, gpu=physical, status=completed를 모두 명시한 회차만 포함하는 방식을 제안한다. 필드가 없는 과거 기록은 자동으로 실측으로 분류하지 않는다. k3d 회차는 성능 summary.csv에 추가하지 않는다.
 
-### 03. 외부 실행 설정
+### 03-1. 외부 실행 설정
 
 클러스터 접속 조건은 JSON 파일과 `--run-config`로 지정한다. 저장소 루트에서 다음 명령으로 유효한 설정을 확인하고 k3d 배포에 적용할 수 있다.
 
@@ -235,7 +235,15 @@ python Harness/harness.py k3d-smoke --run-config Harness/run.k3d.example.json
 | experiment_namespace | 실험 Pod를 생성하고 정리할 위치 |
 | harness_namespace | 향후 클러스터 내부 부하 생성기를 실행할 위치. 현재는 실행 조건에 기록한다. |
 
-원격 준비에는 `run.remote.example.json`을 복사해 인프라가 발급한 파일 경로와 실제 context를 입력한다. `show-config`는 로컬에서 JSON 필드와 지정한 파일의 존재를 확인한다. 토큰은 kubeconfig에 보관하고 실행 설정과 결과 메타에는 넣지 않는다. 원격 GPU 배포 및 WireGuard를 통한 API·권한 검사는 후속 단계다. 오프라인 실험의 `--settings`와 출력 경로의 `--out`은 기존 방식대로 사용한다.
+원격 준비에는 `run.remote.example.json`을 복사해 인프라가 발급한 파일 경로와 실제 context를 입력한다. `show-config`는 로컬에서 JSON 필드와 지정한 파일의 존재를 확인한다. 토큰은 kubeconfig에 보관한다.
+
+### 03-2. 실행 전 준비 상태 검사
+
+`preflight`는 지정한 context에서 인증 신원, Ready 노드의 GPU 광고량, 실험 Pod 생성·조회·관찰·삭제 및 이벤트 조회 권한을 검사한다. GPU 광고량은 현재 비어 있는 슬롯 수와 다를 수 있다. 원격에서는 WireGuard 연결 후 실행한다.
+
+팀원이 배포한 스케줄러의 `namespace/Deployment이름`을 지정하면 해당 Deployment의 롤아웃을 확인한다. 이 검사는 schedulerName 프로파일의 실제 배치 성공까지 보장하지 않는다. 하네스를 실행하는 위치에서 도달 가능한 llama-server 기본 URL과 모델 ID를 지정하면 `/health`와 `/v1/models`도 조회한다. 모델 ID는 서버가 노출하는 이름이다.
+
+결과 JSON에서 passed/failed/skipped를 확인한다. 생략한 대상은 skipped이며, 요청한 검사에 실패하면 종료 코드는 1이다. 종료 코드 0은 수행한 검사들이 통과했다는 의미다.
 
 # 다음 구현 범위
 
@@ -305,3 +313,39 @@ B2/B3 명세는 노드 설정 전환·정확한 GPU 라벨·확장 자원 키 �
 3 GPU의 초기 Pod 목록(0.5B×3, 1.5B×2, 3B×3)은 제안서 초기안이다. 실제 배치 가능성과 2 GPU 목록은 완전한 프로파일로 검증해야 한다.
 
 다음 순서는 HTTP 더미 서버와 요청 수집, B1/P1 배포 연동, 실측 프로파일과 GPU 실험 연결, G1~G9 판정이다.
+
+# 테스트 명령 모음 (저장소 루트 · PowerShell)
+
+**자동 테스트와 오프라인 실행**
+
+```powershell
+python -m unittest discover -s Harness -v
+python Harness/harness.py plan
+python Harness/harness.py render
+$demoOut = "Harness/outputs/demo-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python Harness/harness.py demo --out $demoOut
+python Harness/harness.py analyze --out $demoOut
+```
+
+**로컬 k3d**
+
+```powershell
+$cfg = "Harness/run.k3d.example.json"
+python dev/k3d/k3d.py up
+python Harness/harness.py show-config --run-config $cfg
+python Harness/harness.py preflight --run-config $cfg
+# 종료 코드가 0이면 배포 검증 진행
+python Harness/harness.py k3d-smoke --run-config $cfg
+python Harness/harness.py k3d-deploy --run-config $cfg
+python Harness/harness.py k3d-failure --run-config $cfg
+python dev/k3d/k3d.py down
+```
+
+**원격 클러스터 (WireGuard 연결 후)**
+
+```powershell
+$cfg = "Harness/run.remote.example.json"  # 실제 접속 설정을 작성한 파일 경로
+python Harness/harness.py preflight --run-config $cfg
+# 아래 세 값은 배포 담당자가 제공한 값으로 교체
+python Harness/harness.py preflight --run-config $cfg --scheduler-deployment "team-sched/DEPLOYMENT" --server-url "http://SERVER:PORT" --model "MODEL_ID"
+```
