@@ -233,6 +233,7 @@ python Harness/harness.py k3d-smoke --run-config Harness/run.k3d.example.json
 | context | kubeconfig에 등록된 컨텍스트 이름 |
 | kubeconfig | 파일 경로. 상대 경로는 JSON 파일 위치를 기준으로 해석하며 `~`도 지원한다. k3d에서 생략하면 kubectl의 기본 설정을 사용한다. |
 | experiment_namespace | 실험 Pod를 생성하고 정리할 위치 |
+| scheduler_name | 선택 항목. template-render와 template-deploy에서 사용할 Kubernetes 프로파일 이름(예: sched-b1, sched-p1) |
 | harness_namespace | 향후 클러스터 내부 부하 생성기를 실행할 위치. 현재는 실행 조건에 기록한다. |
 
 원격 준비에는 `run.remote.example.json`을 복사해 인프라가 발급한 파일 경로와 실제 context를 입력한다. `show-config`는 로컬에서 JSON 필드와 지정한 파일의 존재를 확인한다. 토큰은 kubeconfig에 보관한다.
@@ -312,7 +313,13 @@ python Harness/harness.py k3d-smoke --run-config Harness/run.k3d.example.json
 B2/B3 명세는 노드 설정 전환·정확한 GPU 라벨·확장 자원 키 확정 후 구현한다.
 3 GPU의 초기 Pod 목록(0.5B×3, 1.5B×2, 3B×3)은 제안서 초기안이다. 실제 배치 가능성과 2 GPU 목록은 완전한 프로파일로 검증해야 한다.
 
-다음 순서는 HTTP 더미 서버와 요청 수집, B1/P1 배포 연동, 실측 프로파일과 GPU 실험 연결, G1~G9 판정이다.
+외부 템플릿은 JSON 또는 단일 문서 YAML 형식의 v1 Pod와 apps/v1 Deployment를 지원한다. YAML 입력에는 PyYAML이 필요하다. Deployment에서는 spec.template을 꺼내 실험 네임스페이스에 Pod 하나를 생성한다. 이미지, 모델 인자, 볼륨, 자원 요청, 준비 프로브는 제공된 명세를 따른다. 이름과 harness-run 라벨은 매 실행 새로 부여한다. 기존 앱 라벨도 유지되므로 실험 네임스페이스에서 같은 라벨을 선택하는 서비스와 컨트롤러를 확인한다.
+
+같은 템플릿으로 B1과 P1을 비교하려면 실행 설정의 `scheduler_name`을 각각 `sched-b1`, `sched-p1`로 지정한다. 설정을 생략하면 템플릿의 `spec.schedulerName`을 사용하며 둘 다 생략하면 `default-scheduler`를 명시한다. 미리보기와 제출 명세는 같은 규칙을 사용한다. 각 회차의 raw/<run_id>/manifest.json에 기록된 spec.schedulerName과 meta/<run_id>.json의 scheduler_name으로 선택 결과를 확인한다. 실제 배치에는 선택한 프로파일이 클러스터에 준비돼 있어야 한다.
+
+template-render는 최종 명세를 콘솔에 표시한다. template-deploy는 해당 Pod의 Ready를 최대 120초 기다리고 상태·이벤트를 저장한 뒤 회차 라벨로 정리한다. data/results/meta의 result_kind는 deployment_validation이다. 모델 파일·PVC·Secret은 인프라가 실험 네임스페이스에 준비하며, 템플릿에는 비밀 참조만 넣는다. 제출한 명세는 data/results/raw에 저장된다.
+
+다음 구현은 배포한 서버에 HTTP 요청을 보내고 응답과 실패 원인을 회차별로 수집하는 것이다.
 
 # 테스트 명령 모음 (저장소 루트 · PowerShell)
 
@@ -348,4 +355,17 @@ $cfg = "Harness/run.remote.example.json"  # 실제 접속 설정을 작성한 �
 python Harness/harness.py preflight --run-config $cfg
 # 아래 세 값은 배포 담당자가 제공한 값으로 교체
 python Harness/harness.py preflight --run-config $cfg --scheduler-deployment "team-sched/DEPLOYMENT" --server-url "http://SERVER:PORT" --model "MODEL_ID"
+```
+
+**팀 배포 템플릿으로 Pod 한 개 검증**
+
+```powershell
+$cfg = "Harness/run.remote.example.json"  # 실제 실행 설정으로 교체
+$podTemplate = "팀에서 받은 Pod 또는 Deployment 파일 경로"
+# YAML 사용 시 최초 1회: python -m pip install PyYAML
+python Harness/harness.py template-render --run-config $cfg --template $podTemplate
+python Harness/harness.py preflight --run-config $cfg
+if ($LASTEXITCODE -eq 0) {
+    python Harness/harness.py template-deploy --run-config $cfg --template $podTemplate
+}
 ```

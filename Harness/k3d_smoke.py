@@ -62,21 +62,29 @@ def delete_run_pods(call, scope, selector):
         raise ValueError("Run Pod still present after deletion")
 
 
-def run_smoke(out, run_config=None):
-    config = read_json(GPU_CONFIG)
+def run_smoke(out, run_config=None, template=None):
+    backend = run_config.backend if run_config else "k3d"
+    config = read_json(GPU_CONFIG) if backend == "k3d" else None
     context = run_config.context if run_config else "k3d-" + config["cluster"]
-    run_id = "smoke-" + uuid4().hex
-    manifest = dummy_manifest(initial_pods()[0], "default-scheduler", run_id,
-                              run_config.experiment_namespace if run_config else "exp")
+    namespace = run_config.experiment_namespace if run_config else "exp"
+    run_id = ("template-" if template else "smoke-") + uuid4().hex
+    if template:
+        from pod_template import load_pod_template
+        manifest = load_pod_template(template, namespace, run_id, run_config.scheduler_name if run_config else None)
+    else:
+        manifest = dummy_manifest(initial_pods()[0], "default-scheduler", run_id, namespace)
     name = manifest["metadata"]["name"]
-    namespace = manifest["metadata"]["namespace"]
     folder = out / "raw" / run_id
     folder.mkdir(parents=True)
     meta_path = out / "meta" / (run_id + ".json")
     meta_path.parent.mkdir(parents=True, exist_ok=True)
-    meta = dict(run_id=run_id, backend="k3d", workload="busybox", gpu="simulated",
-                context=context, namespace=namespace, pod=name, scheduler_name="default-scheduler",
+    meta = dict(run_id=run_id, backend=backend, workload="pod_template" if template else "busybox",
+                gpu="simulated" if backend == "k3d" else "physical",
+                context=context, namespace=namespace, pod=name,
+                scheduler_name=manifest["spec"]["schedulerName"],
                 started_at=timestamp(), status="running", cleanup="not_required", errors=[])
+    if template:
+        meta.update(result_kind="deployment_validation", template_name=template.name)
     if run_config:
         meta["run_config"] = run_config.public_settings()
     write_json(folder / "manifest.json", manifest)
@@ -91,8 +99,9 @@ def run_smoke(out, run_config=None):
     selector = ("-l", f"harness-run={run_id}")
     attempted = False
     try:
-        wait_for_nodes(call, config, folder)
-        ensure_namespace(call, namespace)
+        if backend == "k3d":
+            wait_for_nodes(call, config, folder)
+            ensure_namespace(call, namespace)
         attempted = True
         call(*scope, "create", "-f", str(folder / "manifest.json"))
         call(*scope, "wait", "--for=condition=Ready", "pod/" + name, "--timeout=120s", timeout=130)

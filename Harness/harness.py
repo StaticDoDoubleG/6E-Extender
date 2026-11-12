@@ -107,7 +107,9 @@ def run_demo(out, settings):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("plan", "render", "demo", "analyze", "k3d-smoke",
-                                            "k3d-deploy", "k3d-failure", "show-config", "preflight"))
+                                            "k3d-deploy", "k3d-failure", "show-config", "preflight",
+                                            "template-render", "template-deploy"))
+    parser.add_argument("--template", type=Path, help="Pod or Deployment template (JSON/YAML)")
     parser.add_argument("--scheduler-deployment", help="Preflight: namespace/name of scheduler Deployment")
     parser.add_argument("--server-url", help="Preflight: reachable llama-server base URL")
     parser.add_argument("--model", help="Preflight: expected served model ID")
@@ -117,17 +119,31 @@ def main(argv=None):
     parser.add_argument("--settings", type=Path, default=ROOT / "settings.demo.json",
                         help="Settings for plan/demo (analyze uses saved experiment settings)")
     args = parser.parse_args(argv)
-    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") else ROOT / "outputs" / "demo"
+    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") or args.command == "template-deploy" else ROOT / "outputs" / "demo"
     out = (args.out or default_out).resolve()
     try:
         run_config = None
         if args.run_config:
             from run_config import load_run_config
-            if args.command not in ("show-config", "preflight") and not args.command.startswith("k3d-"):
-                raise ValueError("--run-config applies to show-config, preflight and k3d commands")
+            if args.command not in ("show-config", "preflight") and not args.command.startswith(("k3d-", "template-")):
+                raise ValueError("--run-config requires a cluster command")
             run_config = load_run_config(args.run_config)
         if args.command != "preflight" and any((args.scheduler_deployment, args.server_url, args.model)):
             raise ValueError("Probe options require preflight")
+        if args.command.startswith("template-"):
+            if not run_config or not args.template:
+                raise ValueError("Template commands require --run-config and --template")
+            if args.command == "template-render":
+                from pod_template import load_pod_template
+                manifest = load_pod_template(args.template, run_config.experiment_namespace,
+                                             "template-preview", run_config.scheduler_name)
+                print(json.dumps(manifest, indent=2))
+            else:
+                from k3d_smoke import run_smoke
+                print(json.dumps(run_smoke(out, run_config, args.template)))
+            return 0
+        if args.template:
+            raise ValueError("--template requires template-render or template-deploy")
         if args.command == "preflight":
             from preflight import preflight
             if not run_config:
@@ -142,6 +158,8 @@ def main(argv=None):
             return 0
         if run_config and run_config.backend != "k3d":
             raise ValueError("k3d validation requires backend=k3d")
+        if run_config and run_config.scheduler_name not in (None, "default-scheduler"):
+            raise ValueError("Use template-deploy to test a custom scheduler; k3d dummy tests use default-scheduler")
         if args.command == "k3d-smoke":
             from k3d_smoke import run_smoke
             print(json.dumps(run_smoke(out, run_config)))
