@@ -62,7 +62,7 @@ def delete_run_pods(call, scope, selector):
         raise ValueError("Run Pod still present after deletion")
 
 
-def run_smoke(out, run_config=None, template=None):
+def run_smoke(out, run_config=None, template=None, http_port=None, stream=False, rtt_median_ms=None):
     backend = run_config.backend if run_config else "k3d"
     config = read_json(GPU_CONFIG) if backend == "k3d" else None
     context = run_config.context if run_config else "k3d-" + config["cluster"]
@@ -87,6 +87,12 @@ def run_smoke(out, run_config=None, template=None):
         meta.update(result_kind="deployment_validation", template_name=template.name)
     if run_config:
         meta["run_config"] = run_config.public_settings()
+    if http_port is not None:
+        meta["http_request"] = dict(port=http_port, method="POST", path="/completion",
+                                    status="not_attempted", http_status=None, elapsed_ms=None, error=None)
+        if stream:
+            meta["http_request"].update(stream=True, ttft_raw_ms=None, ttft_ms=None,
+                                        tpot_ms=None, rtt_median_ms=rtt_median_ms)
     write_json(folder / "manifest.json", manifest)
     write_json(meta_path, meta)
     print(f"Smoke run: {meta_path}", flush=True)
@@ -105,9 +111,20 @@ def run_smoke(out, run_config=None, template=None):
         attempted = True
         call(*scope, "create", "-f", str(folder / "manifest.json"))
         call(*scope, "wait", "--for=condition=Ready", "pod/" + name, "--timeout=120s", timeout=130)
+        if http_port is not None:
+            from model_request import request_pod
+            record = meta["http_request"]
+            try:
+                record.update(request_pod(run_config, name, http_port, stream, rtt_median_ms))
+            except (ValueError, OSError, KeyboardInterrupt) as exc:
+                record.update(status="failed", error=str(exc) or type(exc).__name__)
+            if record["error"]:
+                raise ValueError(record["error"])
     except (OSError, ValueError, KeyError, KeyboardInterrupt) as exc:
         meta["errors"].append(str(exc) or type(exc).__name__)
     finally:
+        if http_port is not None and meta["http_request"]["status"] == "not_attempted":
+            meta["http_request"]["error"] = "Pod readiness not confirmed: " + " | ".join(meta["errors"])
         if attempted:
             try:
                 pods = json.loads(call(*scope, "get", "pods", *selector, "-o", "json"))["items"]

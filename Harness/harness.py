@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 import random
 import sys
@@ -110,6 +111,9 @@ def main(argv=None):
                                             "k3d-deploy", "k3d-failure", "show-config", "preflight",
                                             "template-render", "template-deploy"))
     parser.add_argument("--template", type=Path, help="Pod or Deployment template (JSON/YAML)")
+    parser.add_argument("--http-port", type=int, help="template-deploy: send one /completion request to this Pod port")
+    parser.add_argument("--stream", action="store_true", help="Measure first output and server token timing")
+    parser.add_argument("--rtt-median-ms", type=float, help="Measured median RTT for this run's target node")
     parser.add_argument("--scheduler-deployment", help="Preflight: namespace/name of scheduler Deployment")
     parser.add_argument("--server-url", help="Preflight: reachable llama-server base URL")
     parser.add_argument("--model", help="Preflight: expected served model ID")
@@ -123,6 +127,12 @@ def main(argv=None):
     out = (args.out or default_out).resolve()
     try:
         run_config = None
+        if args.stream and args.http_port is None:
+            raise ValueError("--stream requires --http-port")
+        if args.rtt_median_ms is not None and (not args.stream or not math.isfinite(args.rtt_median_ms) or args.rtt_median_ms < 0):
+            raise ValueError("--rtt-median-ms requires --stream and a finite nonnegative RTT")
+        if args.http_port is not None and (args.command != "template-deploy" or not 1 <= args.http_port <= 65535):
+            raise ValueError("--http-port requires template-deploy and a port between 1 and 65535")
         if args.run_config:
             from run_config import load_run_config
             if args.command not in ("show-config", "preflight") and not args.command.startswith(("k3d-", "template-")):
@@ -140,7 +150,8 @@ def main(argv=None):
                 print(json.dumps(manifest, indent=2))
             else:
                 from k3d_smoke import run_smoke
-                print(json.dumps(run_smoke(out, run_config, args.template)))
+                print(json.dumps(run_smoke(out, run_config, args.template, args.http_port,
+                                           args.stream, args.rtt_median_ms)))
             return 0
         if args.template:
             raise ValueError("--template requires template-render or template-deploy")

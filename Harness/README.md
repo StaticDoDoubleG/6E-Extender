@@ -319,7 +319,11 @@ B2/B3 명세는 노드 설정 전환·정확한 GPU 라벨·확장 자원 키 �
 
 template-render는 최종 명세를 콘솔에 표시한다. template-deploy는 해당 Pod의 Ready를 최대 120초 기다리고 상태·이벤트를 저장한 뒤 회차 라벨로 정리한다. data/results/meta의 result_kind는 deployment_validation이다. 모델 파일·PVC·Secret은 인프라가 실험 네임스페이스에 준비하며, 템플릿에는 비밀 참조만 넣는다. 제출한 명세는 data/results/raw에 저장된다.
 
-다음 구현은 배포한 서버에 HTTP 요청을 보내고 응답과 실패 원인을 회차별로 수집하는 것이다.
+`template-deploy --http-port <Pod 포트>`는 Ready 확인 후 해당 Pod에 localhost 전용 kubectl port-forward를 열고 llama-server의 `POST /completion`에 비스트리밍 요청 한 건을 보낸다(prompt=Hello, n_predict=1). 실행 계정에 실험 네임스페이스의 `pods/portforward` 생성 권한이 필요하다. 터널 준비 제한은 15초, HTTP 소켓 타임아웃은 30초다.
+
+회차 메타의 `http_request`에서 status, http_status, elapsed_ms, error를 확인한다. elapsed_ms는 터널 준비 후 요청 전송부터 응답 처리까지의 경과 시간이다. Ready 이전 실패는 not_attempted, 터널 실패는 failed로 기록하며 두 경우 HTTP 코드와 시간은 null이다. 요청에 실패해도 하네스는 Pod 관찰과 정리를 시도한다.
+
+`--stream`을 추가하면 같은 /completion 경로로 최대 16개 출력 토큰을 요청한다. `ttft_raw_ms`는 요청 전송 직전부터 첫 번째 비어 있지 않은 content 이벤트를 읽기까지의 시간이다. `--rtt-median-ms`에 이번 회차의 배치 노드에서 측정한 RTT 중앙값을 전달하면 `ttft_ms`에 차이를 기록한다. RTT가 없거나 원시 TTFT보다 크면 보정값은 null이다. `tpot_ms`는 종료 이벤트의 timings.predicted_per_token_ms이며 유효한 값이 없으면 null이다. 스트림이 중간에 끊기면 요청은 실패로 기록하고 이미 관측된 첫 출력 시간은 보존한다.
 
 # 테스트 명령 모음 (저장소 루트 · PowerShell)
 
@@ -366,6 +370,13 @@ $podTemplate = "팀에서 받은 Pod 또는 Deployment 파일 경로"
 python Harness/harness.py template-render --run-config $cfg --template $podTemplate
 python Harness/harness.py preflight --run-config $cfg
 if ($LASTEXITCODE -eq 0) {
-    python Harness/harness.py template-deploy --run-config $cfg --template $podTemplate
+    python Harness/harness.py template-deploy --run-config $cfg --template $podTemplate --http-port 8080  # 실제 모델 서버 포트로 교체
 }
+```
+
+**스트리밍 TTFT·TPOT 수집**
+
+```powershell
+python Harness/harness.py template-deploy --run-config $cfg --template $podTemplate --http-port 8080 --stream
+# 해당 노드의 실측 RTT 중앙값을 확보한 경우 위 명령 끝에 --rtt-median-ms <밀리초> 추가
 ```
