@@ -1,4 +1,4 @@
-"""Offline CLI: plan, render, demo and analyze. No cluster or network operations."""
+"""Offline experiments and the single-Pod k3d smoke test."""
 
 import argparse
 import json
@@ -106,15 +106,19 @@ def run_demo(out, settings):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "render", "demo", "analyze"))
-    parser.add_argument("--out", type=Path, default=ROOT / "outputs" / "demo",
-                        help="Default: beside harness.py, outputs/demo; relative overrides use your working directory")
+    parser.add_argument("command", choices=("plan", "render", "demo", "analyze", "k3d-smoke"))
+    parser.add_argument("--out", type=Path,
+                        help="Output root (default: Harness/outputs/demo, or data/results for k3d-smoke)")
     parser.add_argument("--settings", type=Path, default=ROOT / "settings.demo.json",
                         help="Settings for plan/demo (analyze uses saved experiment settings)")
     args = parser.parse_args(argv)
-    out = args.out.resolve()
+    default_out = ROOT.parent / "data" / "results" if args.command == "k3d-smoke" else ROOT / "outputs" / "demo"
+    out = (args.out or default_out).resolve()
     try:
-        if args.command == "demo":
+        if args.command == "k3d-smoke":
+            from k3d_smoke import run_smoke
+            print(json.dumps(run_smoke(out)))
+        elif args.command == "demo":
             print(json.dumps(run_demo(out, read_json(args.settings))))
         elif args.command == "analyze":
             from analysis import analyze

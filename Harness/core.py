@@ -130,12 +130,17 @@ def pod_manifest(pod, config, run_id):
     """Render B1/P1/P2 BusyBox pods only; custom schedulers must exist before apply."""
     if config not in ("b1", "p1", "p2"):
         raise ValueError("Render supports B1/P1/P2 only; B2/B3 need confirmed cluster settings")
+    return dummy_manifest(pod, f"sched-{config}", run_id)
+
+
+def dummy_manifest(pod, scheduler_name, run_id):
+    """Build the same dummy workload for an explicitly selected scheduler."""
     return {
         "apiVersion": "v1", "kind": "Pod",
         "metadata": {"name": f"{run_id}-{pod['name']}", "namespace": "exp",
                      "labels": {"app": "harness", "harness-run": run_id, "model": pod["model"]}},
         "spec": {
-            "schedulerName": f"sched-{config}", "restartPolicy": "Never",
+            "schedulerName": scheduler_name, "restartPolicy": "Never",
             "containers": [{
                 "name": "llama", "image": "busybox:1.36",
                 "command": ["sh", "-c", "sleep 3600"],

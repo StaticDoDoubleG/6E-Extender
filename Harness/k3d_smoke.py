@@ -1,0 +1,119 @@
+"""Run one BusyBox Pod against the cluster managed by dev/k3d/k3d.py."""
+
+import json
+from pathlib import Path
+import subprocess
+import time
+from uuid import uuid4
+
+from core import dummy_manifest, initial_pods
+from storage import read_json, timestamp, write_json
+
+GPU_CONFIG = Path(__file__).resolve().parents[1] / "dev" / "k3d" / "gpus.json"
+
+
+def kubectl(context, *args, timeout=20):
+    cmd = ["kubectl", "--context", context, *args]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"Timed out after {timeout}s: {args}") from exc
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or result.stdout.strip() or f"kubectl failed: {args}")
+    return result.stdout.strip()
+
+
+def ready(resource):
+    return any(c["type"] == "Ready" and c["status"] == "True"
+               for c in resource.get("status", {}).get("conditions", []))
+
+
+def wait_for_nodes(call, config, folder):
+    expected = {n["gpu"]: str(n["replicas"]) for n in config["nodes"]}
+    deadline = time.monotonic() + 120
+    while True:
+        nodes = json.loads(call("get", "nodes", "-o", "json"))["items"]
+        available = {n["metadata"]["labels"].get("sim/gpu"):
+                     n["status"].get("allocatable", {}).get("nvidia.com/gpu")
+                     for n in nodes if ready(n) and not n["spec"].get("unschedulable")}
+        write_json(folder / "nodes.json", nodes)
+        if nodes and all(ready(n) for n in nodes) and expected.items() <= available.items():
+            return
+        if time.monotonic() >= deadline:
+            raise ValueError(f"Nodes or simulated GPU slots not ready; see {folder / 'nodes.json'}")
+        time.sleep(2)
+
+
+def run_smoke(out):
+    config = read_json(GPU_CONFIG)
+    context = "k3d-" + config["cluster"]
+    run_id = "smoke-" + uuid4().hex
+    manifest = dummy_manifest(initial_pods()[0], "default-scheduler", run_id)
+    name = manifest["metadata"]["name"]
+    namespace = manifest["metadata"]["namespace"]
+    folder = out / "raw" / run_id
+    folder.mkdir(parents=True)
+    meta_path = out / "meta" / (run_id + ".json")
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    meta = dict(run_id=run_id, backend="k3d", workload="busybox", gpu="simulated",
+                context=context, namespace=namespace, pod=name, scheduler_name="default-scheduler",
+                started_at=timestamp(), status="running", cleanup="not_required", errors=[])
+    write_json(folder / "manifest.json", manifest)
+    write_json(meta_path, meta)
+    print(f"Smoke run: {meta_path}", flush=True)
+
+    def call(*args, **kwargs):
+        return kubectl(context, *args, **kwargs)
+
+    scope = ("-n", namespace)
+    # UUID label also handles a create request whose server reply was lost.
+    selector = ("-l", f"harness-run={run_id}")
+    attempted = False
+    try:
+        wait_for_nodes(call, config, folder)
+        ns_query = ("get", "namespace", namespace, "--ignore-not-found", "-o", "name")
+        if not call(*ns_query):
+            try:
+                call("create", "namespace", namespace)
+            except ValueError:
+                if not call(*ns_query):
+                    raise
+        attempted = True
+        call(*scope, "create", "-f", str(folder / "manifest.json"))
+        call(*scope, "wait", "--for=condition=Ready", "pod/" + name, "--timeout=120s", timeout=130)
+    except (OSError, ValueError, KeyError, KeyboardInterrupt) as exc:
+        meta["errors"].append(str(exc) or type(exc).__name__)
+    finally:
+        if attempted:
+            try:
+                pods = json.loads(call(*scope, "get", "pods", *selector, "-o", "json"))["items"]
+                write_json(folder / "pods.json", pods)
+                if len(pods) != 1 or pods[0]["metadata"]["name"] != name:
+                    raise ValueError("Expected one matching Pod at observation time")
+                pod = pods[0]
+                uid = pod["metadata"]["uid"]
+                meta.update(uid=uid, phase=pod["status"]["phase"], ready=ready(pod),
+                            node=pod["spec"].get("nodeName"))
+                events = call(*scope, "get", "events", "--field-selector",
+                              f"involvedObject.uid={uid}", "-o", "json")
+                write_json(folder / "events.json", json.loads(events))
+                if meta["phase"] != "Running" or not meta["ready"] or not meta["node"]:
+                    raise ValueError("Pod was not running, ready and assigned to a node")
+            except (OSError, ValueError, KeyError, KeyboardInterrupt) as exc:
+                meta["errors"].append(str(exc) or type(exc).__name__)
+            finally:
+                try:
+                    call(*scope, "delete", "pods", *selector, "--ignore-not-found",
+                         "--timeout=60s", timeout=70)
+                    if call(*scope, "get", "pods", *selector, "-o", "name"):
+                        raise ValueError("Run Pod still present after deletion")
+                    meta["cleanup"] = "verified_absent"
+                except (OSError, ValueError, KeyboardInterrupt) as exc:
+                    meta["cleanup"] = "unverified"
+                    meta["errors"].append(str(exc) or type(exc).__name__)
+        meta.update(status="failed" if meta["errors"] else "completed", finished_at=timestamp())
+        write_json(meta_path, meta)
+    if meta["errors"]:
+        raise ValueError(f"{meta_path}: " + " | ".join(meta["errors"]))
+    return meta
