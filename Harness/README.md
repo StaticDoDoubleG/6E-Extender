@@ -72,11 +72,12 @@
 
 # 진행 상황
 
-## 오프라인 스타터 실행
+## k3d 환경 테스트
 
-현재 구현은 **합성 데이터로 실험 기록·통계·재개 동작을 검증하는 오프라인 도구**다.
-Kubernetes 접속, 실제 모델 추론, HTTP 요청, 실제 GPU 성능 측정은 수행하지 않는다.
-아래 기존 평가 지시서는 최종 목표이며, 오프라인 실행 성공으로 완료되는 것은 아니다.
+### 01-1. 오프라인 스타터 실행
+
+오프라인 명령은 합성 데이터로 기록·통계·재개 동작을 검증한다. k3d 명령은 Kubernetes에 접속해 더미 Pod의 배치와 정리를 확인한다.
+실제 모델 추론, HTTP 부하, GPU 성능 측정은 마지막 절의 후속 작업에 해당한다.
 
 Python 3.10 이상과 표준 라이브러리만 사용한다. 본 프로젝트 최상위에서 실행한다.
 
@@ -105,7 +106,7 @@ analyze는 결과에 저장된 설정을 사용한다. render에는 별도 설�
 데모의 120초 워밍업·600초 측정은 가상 타임라인으로, 실제 12분을 기다리지 않는다.
 입력 토큰 수는 정수 표식이며 실제 프롬프트 토큰화는 아직 구현하지 않았다.
 
-### 출력과 재실행
+### 01-2. 출력과 재실행
 
 | 파일 | 내용 |
 |---|---|
@@ -136,7 +137,7 @@ python Harness/harness.py analyze --out Harness/outputs/demo-v2
 분석은 현재 소스 지문과의 일치를 요구하지 않아 이전 결과도 읽을 수 있지만, 저장된 결과의 체크섬은 검사한다.
 동시 쓰기는 `.harness.lock`으로 차단한다. 비정상 강제 종료 후 잠금이 남으면 실행 중인 프로세스가 없는지 확인한 뒤 해당 잠금 파일만 제거한다.
 
-### 합성 데이터와 통계 해석
+### 01-3. 합성 데이터와 통계 해석
 
 - 가상 용량과 모델 속도는 설정의 `mock_*` 값이다. 불완전한 `Contracts/sample_profile.json`에서 실제 클러스터 용량을 추정하지 않는다.
 - **동일 시드의 모든 구성에는 요청 일정과 합성 결과를 동일하게 부여한다.** 스케줄러를 구현하거나 우열을 꾸며내지 않는다. 따라서 짝지은 차이 0은 정상이고 성능 동등성의 증거가 아니다.
@@ -149,13 +150,79 @@ python Harness/harness.py analyze --out Harness/outputs/demo-v2
 - CUDA OOM·재시작·GPU 이용률·extender 시간은 측정하지 않아 null로 둔다. 0건 또는 성공으로 보고하지 않는다.
 - 분석은 계획된 모든 데모 회차가 완료되어야 하며, 손상·누락·다른 형식의 결과를 섞어 분석하지 않는다.
 
-### 다음 구현 범위
+### 02-1. k3d에서 더미 Pod 한 개 테스트하기
 
-#### 현재 설정의 의미와 실제 데이터 입력
+Docker Desktop의 Linux 엔진을 켠 뒤 저장소 루트에서 실행한다.
+
+```powershell
+python dev/k3d/k3d.py up
+python Harness/harness.py k3d-smoke
+```
+
+하네스는 `dev/k3d/gpus.json`에 지정된 클러스터의 컨텍스트를 모든 kubectl 호출에 명시한다.
+노드가 Ready이고 각 모의 GPU의 슬롯 수가 allocatable에 반영되면 `exp` 네임스페이스를 확보한다.
+이후 `default-scheduler`와 GPU 슬롯 1개를 지정한 BusyBox Pod를 생성하고 Ready를 최대 120초 기다린다.
+Pod의 상태와 이벤트를 수집한 뒤 해당 회차의 Pod를 삭제하고 다시 조회해 정리를 확인한다.
+
+실행 시 출력되는 `data/results/meta/smoke-<ID>.json`에서 `status`, `phase`, `ready`, `node`, `cleanup`, `errors`를 확인한다.
+성공 기준은 `status=completed`, `phase=Running`, `ready=true`, 노드 이름 기록, `cleanup=verified_absent`이다.
+`data/results/raw/smoke-<ID>/`에는 제출할 명세(manifest.json), 노드 상태(nodes.json), 삭제 직전 Pod(pods.json), 해당 UID의 이벤트(events.json)를 단계별로 저장한다.
+실패하면 종료 코드 1을 반환한다. 도달하지 못한 단계의 파일은 없을 수 있다.
+`cleanup=unverified`이면 `kubectl --context k3d-gpu-sim -n exp get pods -l harness-run=<run_id>`로 남은 Pod를 확인한다.
+
+같은 명령을 반복하면 새 ID로 저장한다. 이 테스트는 배포 경로만 확인하므로 성능 실험용 summary.csv에 행을 추가하지 않는다.
+출력 루트는 `--out`으로 바꿀 수 있다. 클러스터를 이용한 작업이 모두 끝나면 `python dev/k3d/k3d.py down`을 실행한다.
+
+### 02-2. 초기 Pod 8개 배포 및 실패 검증
+
+기존 단일 Pod 실행 기록에는 Running, Ready, agent-1 배치와 삭제 완료가 기록돼 있다. 8개 배포의 정상·실패 조건은 모의 kubectl을 포함한 자동 테스트 24개로 검증했다. 이번 실행 환경에서 k3d API 연결이 끊겨 실제 8개 배포 확인은 남아 있다. k3d 클러스터를 켠 상태에서 저장소 루트에서 두 회차를 실행한다.
+
+```powershell
+python Harness/harness.py k3d-deploy
+python Harness/harness.py k3d-failure
+```
+
+| 명령 | 제출 명세와 완료 조건 |
+|---|---|
+| `k3d-deploy` | 0.5B 3개, 1.5B 2개, 3B 3개의 BusyBox Pod가 각각 GPU 슬롯 1개를 요청한다. 같은 조회에서 8개 모두 노드 배치, Running, Ready여야 한다. |
+| `k3d-failure` | 같은 목록의 마지막 3B Pod만 노드당 최대 슬롯보다 하나 더 요청한다(현재 5개). 7개가 정상이고 마지막 Pod가 미배치 Pending이며 PodScheduled=False, Unschedulable, Insufficient nvidia.com/gpu 사유가 관측되어야 한다. |
+
+두 명령 모두 default-scheduler를 사용한다. 준비 지연, 이미지 오류 또는 단순 시간 초과는 의도한 실패의 증거가 될 수 없다. 기대한 조합을 관측하고 회차 라벨로 삭제와 부재 확인까지 마치면 종료 코드 0이다. 부분 생성, 조회 오류, 시간 초과, 정리 실패는 코드 1이며 메타의 errors에서 원인을 확인한다. 두 회차가 끝나면 `python dev/k3d/k3d.py down`으로 클러스터를 정리할 수 있다.
+
+### 02-3. 배포 결과 읽기
+
+기본 경로는 `data/results/meta/deploy-<ID>.json`과 `data/results/raw/deploy-<ID>/`이다. 재실행하면 새 ID가 생긴다. raw에는 제출한 manifest.json, 준비 상태 nodes.json, 최근 조회한 pods.json, 관측한 UID별 이벤트를 모은 events.json이 단계별로 남는다.
+
+| 메타 필드 | 해석 |
+|---|---|
+| schema_version, result_kind, backend, gpu, workload, case | 형식 버전 1, deployment_validation, k3d, simulated, busybox 및 검증 조건 |
+| pods_planned, expected | 계획한 수와 각 이름별 기대 결과 |
+| observed_at, pods | 마지막 성공한 조회 시각과 이름별 UID·노드·phase·Ready·스케줄링 사유·재시작 횟수. 관측되지 않은 Pod는 null |
+| measurements.pods_seen / pods_running / pods_ready | 조회에서 반환된 수, Running 수, Ready=True 수. 조회 전에는 null, 조회 결과가 비어 있으면 0 |
+| measurements.restarts | 8개 모두 컨테이너 상태를 제공할 때만 합산. 0은 관측한 재시작이 0회라는 뜻 |
+| 기타 measurements 필드 | HTTP 요청·SLO·TTFT·TPOT, CUDA OOM, GPU 이용률 비율, extender 지연은 수집하지 않아 null |
+| status, cleanup, errors | 검증 회차 판정과 정리 결과. 실패 검증에서 completed는 예상한 배치 실패를 관측했다는 뜻 |
+
+현재 mock 분석기는 experiment.json의 backend=mock, synthetic=true, 설정 지문을 검사하고, 모든 구성·시드에 대해 trace.json, requests.jsonl, summary.json의 체크섬을 확인한다. k3d에는 배포 관찰 기록만 있으므로 분석 입력 구조와 통계 단위가 다르다.
+
+배포 회차만 확인하려면 PowerShell에서 다음과 같이 메타데이터를 필터링한다.
+
+```powershell
+Get-ChildItem data/results/meta/*.json | ForEach-Object {
+    Get-Content -Raw $_.FullName | ConvertFrom-Json
+} | Where-Object { $_.result_kind -eq 'deployment_validation' -and $_.backend -eq 'k3d' } |
+    Select-Object run_id, case, status, cleanup, @{n='ready';e={$_.measurements.pods_ready}}
+```
+
+기존 단일 Pod 기록은 backend=k3d, gpu=simulated, workload=busybox로 식별한다. 실제 GPU 분석기에는 result_kind=performance_experiment, backend=real_gpu, gpu=physical, status=completed를 모두 명시한 회차만 포함하는 방식을 제안한다. 필드가 없는 과거 기록은 자동으로 실측으로 분류하지 않는다. k3d 회차는 성능 summary.csv에 추가하지 않는다.
+
+# 다음 구현 범위
+
+## 현재 설정의 의미와 실제 데이터 입력
 
 현재 `settings.demo.json`은 저장소에 포함된 수동 작성 예제 설정이며, 실행 중 자동 생성되는 설정이 아니다.
 `harness.py`가 이를 읽고, 재현을 위해 사용한 설정을 결과의 `experiment.json`에 함께 기록한다.
-현재 실행 코드는 실제 프로파일이나 다른 역할 폴더의 설정을 읽지 않는다.
+오프라인 실행은 데모 설정을 사용하고, k3d 명령은 dev/k3d/gpus.json을 읽는다. 실제 프로파일 입력은 후속 단계다.
 
 | 정보 | 현재 오프라인 구현 | 실제 실험으로 전환할 방향 |
 |---|---|---|
@@ -171,7 +238,7 @@ python Harness/harness.py analyze --out Harness/outputs/demo-v2
 그러나 `backend`를 바꾸거나 실제 프로파일 경로를 적는 것만으로 실제 실험 기능이 생기지는 않는다.
 프로파일 입력 옵션·로더와 실제 백엔드는 후속 구현 대상이다.
 
-#### 결과 저장 경로와 형식의 전환 계획
+## 결과 저장 경로와 형식의 전환 계획
 
 현재 `Harness/outputs/`는 **합성 데이터 검증용 임시 출력 위치**다.
 실제 측정 결과는 팀에서 합의한 `data/results/` 구조를 사용하도록 저장·분석 코드를 수정한다.
@@ -209,34 +276,11 @@ python Harness/harness.py analyze --out Harness/outputs/demo-v2
 
 이 절은 향후 실제 실험 연동을 위한 변경 계획이다. 현재 기본 입력·출력과 오프라인 동작은 위의 실행 안내를 따른다.
 
-#### k3d 및 실제 GPU 연동
+## k3d 및 실제 GPU 연동
 
 더미 JSON의 `schedulerName`은 `sched-b1`, `sched-p1`, `sched-p2`다. 해당 스케줄러와 `exp`가 준비되지 않으면 적용해도 정상 실행되지 않는다.
 현재 컨테이너는 `sleep`만 실행하고 HTTP 응답을 하지 않는다. 실제 모델 파일도 읽지 않는다.
 B2/B3 명세는 노드 설정 전환·정확한 GPU 라벨·확장 자원 키 확정 후 구현한다.
 3 GPU의 초기 Pod 목록(0.5B×3, 1.5B×2, 3B×3)은 제안서 초기안이다. 실제 배치 가능성과 2 GPU 목록은 완전한 프로파일로 검증해야 한다.
-단일 Pod의 k3d 통합 테스트는 아래의 `k3d-smoke` 명령으로 실행한다.
 
-### k3d에서 더미 Pod 한 개 테스트하기
-
-Docker Desktop의 Linux 엔진을 켠 뒤 저장소 루트에서 실행한다.
-
-```powershell
-python dev/k3d/k3d.py up
-python Harness/harness.py k3d-smoke
-```
-
-하네스는 `dev/k3d/gpus.json`에 지정된 클러스터의 컨텍스트를 모든 kubectl 호출에 명시한다.
-노드가 Ready이고 각 모의 GPU의 슬롯 수가 allocatable에 반영되면 `exp` 네임스페이스를 확보한다.
-이후 `default-scheduler`와 GPU 슬롯 1개를 지정한 BusyBox Pod를 생성하고 Ready를 최대 120초 기다린다.
-Pod의 상태와 이벤트를 수집한 뒤 해당 회차의 Pod를 삭제하고 다시 조회해 정리를 확인한다.
-
-실행 시 출력되는 `data/results/meta/smoke-<ID>.json`에서 `status`, `phase`, `ready`, `node`, `cleanup`, `errors`를 확인한다.
-성공 기준은 `status=completed`, `phase=Running`, `ready=true`, 노드 이름 기록, `cleanup=verified_absent`이다.
-`data/results/raw/smoke-<ID>/`에는 제출할 명세(manifest.json), 노드 상태(nodes.json), 삭제 직전 Pod(pods.json), 해당 UID의 이벤트(events.json)를 단계별로 저장한다.
-실패하면 종료 코드 1을 반환한다. 도달하지 못한 단계의 파일은 없을 수 있다.
-`cleanup=unverified`이면 `kubectl --context k3d-gpu-sim -n exp get pods -l harness-run=<run_id>`로 남은 Pod를 확인한다.
-
-같은 명령을 반복하면 새 ID로 저장한다. 이 테스트는 배포 경로만 확인하므로 성능 실험용 summary.csv에 행을 추가하지 않는다.
-출력 루트는 `--out`으로 바꿀 수 있다. 클러스터를 이용한 작업이 모두 끝나면 `python dev/k3d/k3d.py down`을 실행한다.
-그 뒤 HTTP 더미 서버, B1/P1 연결, 실제 GPU 측정과 G1~G9 판정을 추가한다.
+다음 순서는 HTTP 더미 서버와 요청 수집, B1/P1 배포 연동, 실측 프로파일과 GPU 실험 연결, G1~G9 판정이다.

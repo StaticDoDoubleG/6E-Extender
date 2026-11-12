@@ -45,6 +45,22 @@ def wait_for_nodes(call, config, folder):
         time.sleep(2)
 
 
+def ensure_namespace(call, namespace):
+    query = ("get", "namespace", namespace, "--ignore-not-found", "-o", "name")
+    if not call(*query):
+        try:
+            call("create", "namespace", namespace)
+        except ValueError:
+            if not call(*query):
+                raise
+
+
+def delete_run_pods(call, scope, selector):
+    call(*scope, "delete", "pods", *selector, "--ignore-not-found", "--timeout=60s", timeout=70)
+    if call(*scope, "get", "pods", *selector, "-o", "name"):
+        raise ValueError("Run Pod still present after deletion")
+
+
 def run_smoke(out):
     config = read_json(GPU_CONFIG)
     context = "k3d-" + config["cluster"]
@@ -72,13 +88,7 @@ def run_smoke(out):
     attempted = False
     try:
         wait_for_nodes(call, config, folder)
-        ns_query = ("get", "namespace", namespace, "--ignore-not-found", "-o", "name")
-        if not call(*ns_query):
-            try:
-                call("create", "namespace", namespace)
-            except ValueError:
-                if not call(*ns_query):
-                    raise
+        ensure_namespace(call, namespace)
         attempted = True
         call(*scope, "create", "-f", str(folder / "manifest.json"))
         call(*scope, "wait", "--for=condition=Ready", "pod/" + name, "--timeout=120s", timeout=130)
@@ -104,10 +114,7 @@ def run_smoke(out):
                 meta["errors"].append(str(exc) or type(exc).__name__)
             finally:
                 try:
-                    call(*scope, "delete", "pods", *selector, "--ignore-not-found",
-                         "--timeout=60s", timeout=70)
-                    if call(*scope, "get", "pods", *selector, "-o", "name"):
-                        raise ValueError("Run Pod still present after deletion")
+                    delete_run_pods(call, scope, selector)
                     meta["cleanup"] = "verified_absent"
                 except (OSError, ValueError, KeyboardInterrupt) as exc:
                     meta["cleanup"] = "unverified"

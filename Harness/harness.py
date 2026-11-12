@@ -106,18 +106,23 @@ def run_demo(out, settings):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "render", "demo", "analyze", "k3d-smoke"))
+    parser.add_argument("command", choices=("plan", "render", "demo", "analyze", "k3d-smoke",
+                                            "k3d-deploy", "k3d-failure"))
     parser.add_argument("--out", type=Path,
-                        help="Output root (default: Harness/outputs/demo, or data/results for k3d-smoke)")
+                        help="Output root (default: Harness/outputs/demo, or data/results for k3d commands)")
     parser.add_argument("--settings", type=Path, default=ROOT / "settings.demo.json",
                         help="Settings for plan/demo (analyze uses saved experiment settings)")
     args = parser.parse_args(argv)
-    default_out = ROOT.parent / "data" / "results" if args.command == "k3d-smoke" else ROOT / "outputs" / "demo"
+    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") else ROOT / "outputs" / "demo"
     out = (args.out or default_out).resolve()
     try:
         if args.command == "k3d-smoke":
             from k3d_smoke import run_smoke
             print(json.dumps(run_smoke(out)))
+        elif args.command in ("k3d-deploy", "k3d-failure"):
+            from k3d_deploy import run_deployment
+            result = run_deployment(out, insufficient_gpu=args.command == "k3d-failure")
+            print(json.dumps(result["measurements"]))
         elif args.command == "demo":
             print(json.dumps(run_demo(out, read_json(args.settings))))
         elif args.command == "analyze":
