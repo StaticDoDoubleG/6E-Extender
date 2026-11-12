@@ -216,6 +216,27 @@ Get-ChildItem data/results/meta/*.json | ForEach-Object {
 
 기존 단일 Pod 기록은 backend=k3d, gpu=simulated, workload=busybox로 식별한다. 실제 GPU 분석기에는 result_kind=performance_experiment, backend=real_gpu, gpu=physical, status=completed를 모두 명시한 회차만 포함하는 방식을 제안한다. 필드가 없는 과거 기록은 자동으로 실측으로 분류하지 않는다. k3d 회차는 성능 summary.csv에 추가하지 않는다.
 
+### 03. 외부 실행 설정
+
+클러스터 접속 조건은 JSON 파일과 `--run-config`로 지정한다. 저장소 루트에서 다음 명령으로 유효한 설정을 확인하고 k3d 배포에 적용할 수 있다.
+
+```powershell
+python Harness/harness.py show-config --run-config Harness/run.k3d.example.json
+python Harness/harness.py k3d-smoke --run-config Harness/run.k3d.example.json
+```
+
+`k3d-deploy`와 `k3d-failure`도 같은 옵션을 받는다. 생략하면 기존 k3d 컨텍스트와 `exp`를 사용한다. 외부 설정을 적용하면 모든 kubectl 호출에 선택한 context를 전달하고 Pod 명세, 관찰, 삭제에는 같은 experiment_namespace를 사용한다.
+
+| JSON 키 | 적용 범위 |
+|---|---|
+| backend | 로컬 검증은 k3d, 원격 GPU 설정은 real_gpu |
+| context | kubeconfig에 등록된 컨텍스트 이름 |
+| kubeconfig | 파일 경로. 상대 경로는 JSON 파일 위치를 기준으로 해석하며 `~`도 지원한다. k3d에서 생략하면 kubectl의 기본 설정을 사용한다. |
+| experiment_namespace | 실험 Pod를 생성하고 정리할 위치 |
+| harness_namespace | 향후 클러스터 내부 부하 생성기를 실행할 위치. 현재는 실행 조건에 기록한다. |
+
+원격 준비에는 `run.remote.example.json`을 복사해 인프라가 발급한 파일 경로와 실제 context를 입력한다. `show-config`는 로컬에서 JSON 필드와 지정한 파일의 존재를 확인한다. 토큰은 kubeconfig에 보관하고 실행 설정과 결과 메타에는 넣지 않는다. 원격 GPU 배포 및 WireGuard를 통한 API·권한 검사는 후속 단계다. 오프라인 실험의 `--settings`와 출력 경로의 `--out`은 기존 방식대로 사용한다.
+
 # 다음 구현 범위
 
 ## 현재 설정의 의미와 실제 데이터 입력

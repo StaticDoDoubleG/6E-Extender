@@ -133,11 +133,11 @@ def pod_manifest(pod, config, run_id):
     return dummy_manifest(pod, f"sched-{config}", run_id)
 
 
-def dummy_manifest(pod, scheduler_name, run_id):
+def dummy_manifest(pod, scheduler_name, run_id, namespace="exp"):
     """Build the same dummy workload for an explicitly selected scheduler."""
     return {
         "apiVersion": "v1", "kind": "Pod",
-        "metadata": {"name": f"{run_id}-{pod['name']}", "namespace": "exp",
+        "metadata": {"name": f"{run_id}-{pod['name']}", "namespace": namespace,
                      "labels": {"app": "harness", "harness-run": run_id, "model": pod["model"]}},
         "spec": {
             "schedulerName": scheduler_name, "restartPolicy": "Never",

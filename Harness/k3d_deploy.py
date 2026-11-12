@@ -53,11 +53,12 @@ def snapshot(call, selector, folder, meta, expected):
     return True
 
 
-def run_deployment(out, insufficient_gpu=False):
+def run_deployment(out, insufficient_gpu=False, run_config=None):
     config = read_json(GPU_CONFIG)
-    context = "k3d-" + config["cluster"]
+    context = run_config.context if run_config else "k3d-" + config["cluster"]
     run_id = "deploy-" + uuid4().hex
-    manifests = [dummy_manifest(pod, "default-scheduler", run_id) for pod in initial_pods()]
+    namespace = run_config.experiment_namespace if run_config else "exp"
+    manifests = [dummy_manifest(pod, "default-scheduler", run_id, namespace) for pod in initial_pods()]
     expected = {m["metadata"]["name"]: "ready" for m in manifests}
     if insufficient_gpu:
         # A single Pod must fit on one node, even when the cluster has more slots in total.
@@ -70,7 +71,6 @@ def run_deployment(out, insufficient_gpu=False):
     folder.mkdir(parents=True)
     meta_path = out / "meta" / (run_id + ".json")
     meta_path.parent.mkdir(parents=True, exist_ok=True)
-    namespace = manifests[0]["metadata"]["namespace"]
     scope = ("-n", namespace)
     selector = ("-l", "harness-run=" + run_id)
     meta = dict(schema_version=1, result_kind="deployment_validation", backend="k3d",
@@ -81,13 +81,15 @@ def run_deployment(out, insufficient_gpu=False):
                 expected=expected, pods=dict.fromkeys(expected), pods_planned=len(expected),
                 observed_at=None, measurements=dict.fromkeys(("pods_seen", "pods_running",
                 "pods_ready", "restarts", *PERFORMANCE_FIELDS)))
+    if run_config:
+        meta["run_config"] = run_config.public_settings()
     manifest_path = folder / "manifest.json"
     write_json(manifest_path, dict(apiVersion="v1", kind="List", items=manifests))
     write_json(meta_path, meta)
     print(f"Deployment run: {meta_path}", flush=True)
 
     def call(*args, **kwargs):
-        return kubectl(context, *args, **kwargs)
+        return kubectl(context, *args, kubeconfig=run_config.kubeconfig if run_config else None, **kwargs)
 
     def scoped(*args):
         return call(*scope, *args)

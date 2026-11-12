@@ -12,8 +12,9 @@ from storage import read_json, timestamp, write_json
 GPU_CONFIG = Path(__file__).resolve().parents[1] / "dev" / "k3d" / "gpus.json"
 
 
-def kubectl(context, *args, timeout=20):
-    cmd = ["kubectl", "--context", context, *args]
+def kubectl(context, *args, timeout=20, kubeconfig=None):
+    flags = ["--kubeconfig", str(kubeconfig)] if kubeconfig else []
+    cmd = ["kubectl", *flags, "--context", context, *args]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                                 errors="replace", timeout=timeout)
@@ -61,11 +62,12 @@ def delete_run_pods(call, scope, selector):
         raise ValueError("Run Pod still present after deletion")
 
 
-def run_smoke(out):
+def run_smoke(out, run_config=None):
     config = read_json(GPU_CONFIG)
-    context = "k3d-" + config["cluster"]
+    context = run_config.context if run_config else "k3d-" + config["cluster"]
     run_id = "smoke-" + uuid4().hex
-    manifest = dummy_manifest(initial_pods()[0], "default-scheduler", run_id)
+    manifest = dummy_manifest(initial_pods()[0], "default-scheduler", run_id,
+                              run_config.experiment_namespace if run_config else "exp")
     name = manifest["metadata"]["name"]
     namespace = manifest["metadata"]["namespace"]
     folder = out / "raw" / run_id
@@ -75,12 +77,14 @@ def run_smoke(out):
     meta = dict(run_id=run_id, backend="k3d", workload="busybox", gpu="simulated",
                 context=context, namespace=namespace, pod=name, scheduler_name="default-scheduler",
                 started_at=timestamp(), status="running", cleanup="not_required", errors=[])
+    if run_config:
+        meta["run_config"] = run_config.public_settings()
     write_json(folder / "manifest.json", manifest)
     write_json(meta_path, meta)
     print(f"Smoke run: {meta_path}", flush=True)
 
     def call(*args, **kwargs):
-        return kubectl(context, *args, **kwargs)
+        return kubectl(context, *args, kubeconfig=run_config.kubeconfig if run_config else None, **kwargs)
 
     scope = ("-n", namespace)
     # UUID label also handles a create request whose server reply was lost.

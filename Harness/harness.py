@@ -107,7 +107,8 @@ def run_demo(out, settings):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("plan", "render", "demo", "analyze", "k3d-smoke",
-                                            "k3d-deploy", "k3d-failure"))
+                                            "k3d-deploy", "k3d-failure", "show-config"))
+    parser.add_argument("--run-config", type=Path, help="Cluster execution settings (JSON)")
     parser.add_argument("--out", type=Path,
                         help="Output root (default: Harness/outputs/demo, or data/results for k3d commands)")
     parser.add_argument("--settings", type=Path, default=ROOT / "settings.demo.json",
@@ -116,12 +117,25 @@ def main(argv=None):
     default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") else ROOT / "outputs" / "demo"
     out = (args.out or default_out).resolve()
     try:
+        run_config = None
+        if args.run_config:
+            from run_config import load_run_config
+            if args.command != "show-config" and not args.command.startswith("k3d-"):
+                raise ValueError("--run-config applies to show-config and k3d commands")
+            run_config = load_run_config(args.run_config)
+        if args.command == "show-config":
+            if not run_config:
+                raise ValueError("show-config requires --run-config")
+            print(json.dumps(run_config.public_settings(), indent=2))
+            return 0
+        if run_config and run_config.backend != "k3d":
+            raise ValueError("k3d validation requires backend=k3d")
         if args.command == "k3d-smoke":
             from k3d_smoke import run_smoke
-            print(json.dumps(run_smoke(out)))
+            print(json.dumps(run_smoke(out, run_config)))
         elif args.command in ("k3d-deploy", "k3d-failure"):
             from k3d_deploy import run_deployment
-            result = run_deployment(out, insufficient_gpu=args.command == "k3d-failure")
+            result = run_deployment(out, insufficient_gpu=args.command == "k3d-failure", run_config=run_config)
             print(json.dumps(result["measurements"]))
         elif args.command == "demo":
             print(json.dumps(run_demo(out, read_json(args.settings))))
