@@ -107,7 +107,7 @@ def run_demo(out, settings):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "plan-round", "deploy-s1", "render", "demo", "analyze", "k3d-smoke",
+    parser.add_argument("command", choices=("plan", "plan-round", "deploy-s1", "run-s2", "render", "demo", "analyze", "k3d-smoke",
                                             "k3d-deploy", "k3d-failure", "show-config", "preflight",
                                             "template-render", "template-deploy"))
     parser.add_argument("--template", type=Path, help="Pod or Deployment template (JSON/YAML)")
@@ -125,35 +125,40 @@ def main(argv=None):
     parser.add_argument("--settings", type=Path, default=ROOT / "settings.demo.json",
                         help="Settings for plan/demo (analyze uses saved experiment settings)")
     args = parser.parse_args(argv)
-    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") or args.command in ("template-deploy", "deploy-s1") else ROOT / "outputs" / "demo"
+    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") or args.command in ("template-deploy", "deploy-s1", "run-s2") else ROOT / "outputs" / "demo"
     out = (args.out or default_out).resolve()
     try:
         run_config = None
         targets = None
         if args.rtt_targets:
             from node_rtt import load_targets
-            if not args.stream:
+            if not args.stream and args.command != "run-s2":
                 raise ValueError("--rtt-targets requires --stream")
             targets = load_targets(args.rtt_targets)
         if args.stream and args.http_port is None:
             raise ValueError("--stream requires --http-port")
         if args.rtt_median_ms is not None and (not args.stream or not math.isfinite(args.rtt_median_ms) or args.rtt_median_ms < 0):
             raise ValueError("--rtt-median-ms requires --stream and a finite nonnegative RTT")
-        if args.http_port is not None and (args.command != "template-deploy" or not 1 <= args.http_port <= 65535):
+        if args.http_port is not None and (args.command not in ("template-deploy", "run-s2") or not 1 <= args.http_port <= 65535):
             raise ValueError("--http-port requires template-deploy and a port between 1 and 65535")
         if args.run_config:
             from run_config import load_run_config
-            if args.command not in ("show-config", "preflight", "plan-round", "deploy-s1") and not args.command.startswith(("k3d-", "template-")):
+            if args.command not in ("show-config", "preflight", "plan-round", "deploy-s1", "run-s2") and not args.command.startswith(("k3d-", "template-")):
                 raise ValueError("--run-config requires a cluster command")
             run_config = load_run_config(args.run_config)
         if args.command != "preflight" and any((args.scheduler_deployment, args.server_url, args.model)):
             raise ValueError("Probe options require preflight")
-        if args.command in ("plan-round", "deploy-s1"):
+        if args.command in ("plan-round", "deploy-s1", "run-s2"):
             from round_plan import plan_round
             if not run_config or args.settings == ROOT / "settings.demo.json":
                 raise ValueError(f"{args.command} requires --run-config and --settings")
             plan = plan_round(run_config, args.settings)
-            if args.command == "deploy-s1":
+            if args.command == "run-s2":
+                from s2_load import run_s2
+                if not args.http_port or args.rtt_median_ms is not None:
+                    raise ValueError("run-s2 requires --http-port and accepts per-node --rtt-targets")
+                print(json.dumps(run_s2(out, run_config, plan, args.http_port, targets), indent=2))
+            elif args.command == "deploy-s1":
                 from s1_deploy import deploy_s1
                 result = deploy_s1(out, run_config, plan)
                 print(json.dumps(result, indent=2))

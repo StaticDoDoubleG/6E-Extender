@@ -84,7 +84,7 @@ def run_deployment(out, insufficient_gpu=False, run_config=None):
     return deploy_batch(out, manifests, expected, meta, run_config, prepare=prepare)
 
 
-def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=None):
+def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=None, workload=None):
     run_id, namespace, context = meta["run_id"], meta["namespace"], meta["context"]
     folder = out / "raw" / run_id
     folder.mkdir(parents=True)
@@ -114,8 +114,13 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
         deadline = time.monotonic() + 120
         while not snapshot(scoped, selector, folder, meta, expected):
             if time.monotonic() >= deadline:
+                if workload is not None:
+                    break
                 raise ValueError("Expected Pod conditions not observed within 120s")
             time.sleep(2)
+        if workload is not None:
+            workload(folder, meta, call, scope)
+            snapshot(scoped, selector, folder, meta, expected)
     except (OSError, ValueError, KeyError, KeyboardInterrupt) as exc:
         meta["errors"].append(str(exc) or type(exc).__name__)
     finally:

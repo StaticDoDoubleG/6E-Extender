@@ -1,5 +1,6 @@
 """Send one llama-server completion to a specific Pod through kubectl port-forward."""
 
+from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException
 import json
 import math
@@ -44,11 +45,11 @@ def read_stream(response, start, metrics):
         raise ValueError("Completion stream contained no output text")
 
 
-def completion(port, stream=False, rtt_median_ms=None):
+def completion(port, stream=False, rtt_median_ms=None, *, body=None):
     conn = HTTPConnection("127.0.0.1", port, timeout=30)
     status = None
     metrics = dict(ttft_raw_ms=None, ttft_ms=None, rtt_median_ms=rtt_median_ms, tpot_ms=None) if stream else {}
-    payload = json.dumps({"prompt": "Hello", "n_predict": 16 if stream else 1, "stream": stream})
+    payload = json.dumps(body if body is not None else {"prompt": "Hello", "n_predict": 16 if stream else 1, "stream": stream})
     error = None
     start = time.perf_counter()
     try:
@@ -71,7 +72,8 @@ def completion(port, stream=False, rtt_median_ms=None):
     return dict(status="failed" if error else "ok", http_status=status, elapsed_ms=elapsed, error=error, **metrics)
 
 
-def request_pod(config, name, port, stream=False, rtt_median_ms=None):
+@contextmanager
+def forward_pod(config, name, port):
     cmd = ["kubectl", "--context", config.context, "-n", config.experiment_namespace]
     if config.kubeconfig:
         cmd.extend(["--kubeconfig", str(config.kubeconfig)])
@@ -89,10 +91,16 @@ def request_pod(config, name, port, stream=False, rtt_median_ms=None):
                         raise ValueError("port-forward failed: " + message.strip())
                     match = re.search(r"Forwarding from 127\.0\.0\.1:(\d+) ->", message)
                     if match:
-                        return completion(int(match.group(1)), stream, rtt_median_ms)
+                        yield int(match.group(1))
+                        return
                     time.sleep(0.1)
                 raise ValueError("port-forward startup timed out")
             finally:
                 if process.poll() is None:
                     process.kill()
                 process.wait()
+
+
+def request_pod(config, name, port, stream=False, rtt_median_ms=None):
+    with forward_pod(config, name, port) as local_port:
+        return completion(local_port, stream, rtt_median_ms)

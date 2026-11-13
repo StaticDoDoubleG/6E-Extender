@@ -259,3 +259,13 @@ python Harness/harness.py deploy-s1 --run-config $cluster --settings $round
 ```
 
 두 번째 명령은 실제 Pod를 생성한다. 기본 출력은 data/results이며, raw/<run_id> 아래 plan.json, manifest.json, pods.json, events.json과 meta/<run_id>.json을 확인한다. events.json은 관측한 Pod UID로 수집한다. 120초 안에 전부 Running·Ready 상태로 관측되지 않으면 마지막 관측을 저장하고 실패로 종료한다. 일부만 생성되거나 대기가 중단돼도 회차 라벨로 삭제한 뒤 잔여 Pod를 조회한다. cleanup 값이 verified_absent이면 정리를 확인한 것이다.
+
+## S2 부하 회차 실행
+
+S2 설정의 프로파일과 템플릿 경로를 채운 뒤 평가 PC에서 실행한다. 포트는 실제 모델 서버 포트로 바꾼다.
+
+```powershell
+python Harness/harness.py run-s2 --run-config Harness/run.remote.example.json --settings Harness/round.example.json --http-port 8080 --rtt-targets .\rtt-targets.json
+```
+
+회차 시작 시 Ready인 Pod별로 포트 포워딩을 열고 평가 PC에서 요청한다. RTT 매핑을 생략하거나 측정이 실패하면 보정 TTFT는 null이다. raw/<run_id>/trace.json은 예정 일정, requests.jsonl은 워밍업과 측정 요청의 실제 결과다. request_id로 두 기록을 연결한다. 시작 시 준비되지 않은 Pod의 요청도 not_running으로 기록한다. 측정 구간에 예정된 요청만 요약하며, 워커 64개가 모두 사용 중이면 client_overload로 기록한다. 측정 요청 중 성공 요청의 지연값이 누락되면 SLO 위반율은 null이다.
