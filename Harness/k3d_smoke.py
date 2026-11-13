@@ -62,7 +62,8 @@ def delete_run_pods(call, scope, selector):
         raise ValueError("Run Pod still present after deletion")
 
 
-def run_smoke(out, run_config=None, template=None, http_port=None, stream=False, rtt_median_ms=None):
+def run_smoke(out, run_config=None, template=None, http_port=None, stream=False, rtt_median_ms=None,
+              rtt_targets=None):
     backend = run_config.backend if run_config else "k3d"
     config = read_json(GPU_CONFIG) if backend == "k3d" else None
     context = run_config.context if run_config else "k3d-" + config["cluster"]
@@ -114,6 +115,11 @@ def run_smoke(out, run_config=None, template=None, http_port=None, stream=False,
         if http_port is not None:
             from model_request import request_pod
             record = meta["http_request"]
+            if rtt_targets is not None:
+                from node_rtt import measure_node
+                record["rtt_measurement"] = measure_node(call, scope, name, rtt_targets)
+                rtt_median_ms = record["rtt_measurement"]["median_ms"]
+                record["rtt_median_ms"] = rtt_median_ms
             try:
                 record.update(request_pod(run_config, name, http_port, stream, rtt_median_ms))
             except (ValueError, OSError, KeyboardInterrupt) as exc:

@@ -380,3 +380,12 @@ if ($LASTEXITCODE -eq 0) {
 python Harness/harness.py template-deploy --run-config $cfg --template $podTemplate --http-port 8080 --stream
 # 해당 노드의 실측 RTT 중앙값을 확보한 경우 위 명령 끝에 --rtt-median-ms <밀리초> 추가
 ```
+
+**배치 노드의 RTT 자동 측정**
+
+```powershell
+# JSON 예시 {"gpu-node-a":"192.0.2.1","gpu-node-b":"192.0.2.2"} (실제 노드 이름·WireGuard IP로 교체)
+python Harness/harness.py template-deploy --run-config $cfg --template $podTemplate --http-port 8080 --stream --rtt-targets .\rtt-targets.json
+```
+
+Ready 직후 실제 Pod의 spec.nodeName을 조회하여 해당 주소에 이번 회차의 ICMP 요청을 5회 보낸다. 3개 이상 응답하면 중앙값을 적용한다. http_request.rtt_measurement에는 노드·측정 시각·표본·중앙값·실패 사유가 남는다. 노드 매핑 누락이나 ICMP 차단 시 원시 TTFT와 TPOT 수집은 계속하며 보정 TTFT는 null이다. 이 RTT는 실행 PC와 노드 사이의 왕복 시간이며 kubectl 포트 포워딩 전체 지연과 경로가 다를 수 있다.

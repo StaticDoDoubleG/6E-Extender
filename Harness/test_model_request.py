@@ -62,6 +62,8 @@ class ModelRequestTests(unittest.TestCase):
                         pod["metadata"]["uid"] = "uid1"
                         pod["spec"]["nodeName"] = "test"
                         pod["status"] = dict(phase="Running", conditions=[dict(type="Ready", status="True")])
+                    if args[-1] == "jsonpath={.spec.nodeName}":
+                        return pod["spec"]["nodeName"]
                     if args[-1] == "json":
                         return json.dumps({"items": [pod] if args[3] == "pods" else []})
                     return ""
@@ -69,23 +71,29 @@ class ModelRequestTests(unittest.TestCase):
                 for code, stream in ((200, False), (200, True), (503, True)):
                     order.clear()
                     server.reply_code = code
-                    with patch("k3d_smoke.kubectl", side_effect=kubectl), patch("model_request.request_pod",
+                    with patch("node_rtt.ping_samples", return_value=[0, 0, 0, 1, 2]) as ping, patch("k3d_smoke.kubectl", side_effect=kubectl), patch("model_request.request_pod",
                             side_effect=lambda cfg, name, port, streaming, rtt: completion(server.server_port, streaming, rtt)):
                         if code == 200:
-                            run_smoke(folder, cfg, template, 8080, stream)
+                            targets = {"other": "192.0.2.2", "test": "192.0.2.1"} if stream else None
+                            run_smoke(folder, cfg, template, 8080, stream, rtt_targets=targets)
                         else:
                             with self.assertRaisesRegex(ValueError, "503"):
                                 run_smoke(folder, cfg, template, 8080, stream)
                     meta = read_json(folder / "meta" / (pod["metadata"]["name"] + ".json"))
                     record = meta["http_request"]
-                    self.assertEqual(order, ["create", "wait", "/completion", "get", "get", "delete", "get"])
+                    probed = stream and code == 200
+                    if probed:
+                        ping.assert_called_once_with("192.0.2.1")
+                        self.assertEqual(record["rtt_measurement"]["node"], meta["node"])
+                    self.assertEqual(order, ["create", "wait"] + (["get"] if probed else []) +
+                                     ["/completion", "get", "get", "delete", "get"])
                     self.assertEqual(record["http_status"], code)
                     self.assertGreaterEqual(record["elapsed_ms"], 0)
                     self.assertEqual(record["error"] is None, code == 200)
                     if stream:
                         self.assertEqual(record["tpot_ms"], 12.5 if code == 200 else None)
                         self.assertEqual(record["ttft_raw_ms"] is not None, code == 200)
-                        self.assertIsNone(record["ttft_ms"])
+                        self.assertEqual(record["ttft_ms"], record["ttft_raw_ms"] if probed else None)
                     self.assertEqual(meta["cleanup"], "verified_absent")
             finally:
                 server.shutdown()
