@@ -10,7 +10,7 @@ from storage import read_json
 
 class SmokeTests(unittest.TestCase):
     def setUp(self):
-        parent = Path(__file__).resolve().parent / "outputs"
+        parent = Path(__file__).resolve().parents[1] / "outputs"
         parent.mkdir(exist_ok=True)
         temp = tempfile.TemporaryDirectory(dir=parent)
         self.addCleanup(temp.cleanup)

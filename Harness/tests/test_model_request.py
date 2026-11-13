@@ -43,7 +43,7 @@ class ModelRequestTests(unittest.TestCase):
             def log_message(self, *args):
                 pass
 
-        root = Path(__file__).resolve().parent / "outputs"
+        root = Path(__file__).resolve().parents[1] / "outputs"
         root.mkdir(exist_ok=True)
         with HTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory(dir=root) as tmp:
             worker = Thread(target=server.serve_forever, daemon=True)

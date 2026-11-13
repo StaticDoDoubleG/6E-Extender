@@ -15,7 +15,7 @@ from storage import read_json
 
 class TemplateTests(unittest.TestCase):
     def test_scheduler_selection_matches_preview_submission_and_meta(self):
-        root = Path(__file__).resolve().parent / "outputs"
+        root = Path(__file__).resolve().parents[1] / "outputs"
         root.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=root) as temp:
             folder = Path(temp)
@@ -45,7 +45,7 @@ class TemplateTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf8"), source)
 
     def test_remote_deployment_uses_template_and_cleans_partial_create(self):
-        root = Path(__file__).resolve().parent / "outputs"
+        root = Path(__file__).resolve().parents[1] / "outputs"
         root.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=root) as temp:
             folder = Path(temp)
