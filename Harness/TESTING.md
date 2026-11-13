@@ -246,3 +246,16 @@ python Harness/harness.py template-deploy --run-config $cfg --template $podTempl
 ```
 
 Ready 직후 실제 Pod의 spec.nodeName을 조회하여 해당 주소에 이번 회차의 ICMP 요청을 5회 보낸다. 3개 이상 응답하면 중앙값을 적용한다. http_request.rtt_measurement에는 노드·측정 시각·표본·중앙값·실패 사유가 남는다. 노드 매핑 누락이나 ICMP 차단 시 원시 TTFT와 TPOT 수집은 계속하며 보정 TTFT는 null이다. 이 RTT는 실행 PC와 노드 사이의 왕복 시간이며 kubectl 포트 포워딩 전체 지연과 경로가 다를 수 있다.
+
+## S1 다중 Pod 배포
+
+`round.example.json`을 같은 폴더에 `round.s1.local.json`으로 복사한 뒤 scenario를 S1, rho를 null로 설정한다. 실제 프로파일·모델 템플릿 경로와 GPU 구성을 입력한다. 스케줄러와 볼륨은 대상 클러스터에 준비한다. 2 GPU 실험의 노드 범위 및 B2/B3 전용 배치 규칙·자원 요청은 제출할 템플릿과 인프라 설정에 반영한다.
+
+```powershell
+$cluster = "Harness/run.remote.example.json"
+$round = "Harness/round.s1.local.json"
+python Harness/harness.py plan-round --run-config $cluster --settings $round
+python Harness/harness.py deploy-s1 --run-config $cluster --settings $round
+```
+
+두 번째 명령은 실제 Pod를 생성한다. 기본 출력은 data/results이며, raw/<run_id> 아래 plan.json, manifest.json, pods.json, events.json과 meta/<run_id>.json을 확인한다. events.json은 관측한 Pod UID로 수집한다. 120초 안에 전부 Running·Ready 상태로 관측되지 않으면 마지막 관측을 저장하고 실패로 종료한다. 일부만 생성되거나 대기가 중단돼도 회차 라벨로 삭제한 뒤 잔여 Pod를 조회한다. cleanup 값이 verified_absent이면 정리를 확인한 것이다.

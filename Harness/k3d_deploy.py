@@ -67,12 +67,6 @@ def run_deployment(out, insufficient_gpu=False, run_config=None):
         for key in ("requests", "limits"):
             resources[key]["nvidia.com/gpu"] = limit
         expected[manifests[-1]["metadata"]["name"]] = "insufficient_gpu"
-    folder = out / "raw" / run_id
-    folder.mkdir(parents=True)
-    meta_path = out / "meta" / (run_id + ".json")
-    meta_path.parent.mkdir(parents=True, exist_ok=True)
-    scope = ("-n", namespace)
-    selector = ("-l", "harness-run=" + run_id)
     meta = dict(schema_version=1, result_kind="deployment_validation", backend="k3d",
                 gpu="simulated", workload="busybox", run_id=run_id, context=context,
                 namespace=namespace, scheduler_name="default-scheduler",
@@ -83,6 +77,23 @@ def run_deployment(out, insufficient_gpu=False, run_config=None):
                 "pods_ready", "restarts", *PERFORMANCE_FIELDS)))
     if run_config:
         meta["run_config"] = run_config.public_settings()
+    def prepare(call, folder):
+        wait_for_nodes(call, config, folder)
+        ensure_namespace(call, namespace)
+
+    return deploy_batch(out, manifests, expected, meta, run_config, prepare=prepare)
+
+
+def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=None):
+    run_id, namespace, context = meta["run_id"], meta["namespace"], meta["context"]
+    folder = out / "raw" / run_id
+    folder.mkdir(parents=True)
+    meta_path = out / "meta" / (run_id + ".json")
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    scope = ("-n", namespace)
+    selector = ("-l", "harness-run=" + run_id)
+    if plan is not None:
+        write_json(folder / "plan.json", plan)
     manifest_path = folder / "manifest.json"
     write_json(manifest_path, dict(apiVersion="v1", kind="List", items=manifests))
     write_json(meta_path, meta)
@@ -96,8 +107,8 @@ def run_deployment(out, insufficient_gpu=False, run_config=None):
 
     attempted = False
     try:
-        wait_for_nodes(call, config, folder)
-        ensure_namespace(call, namespace)
+        if prepare:
+            prepare(call, folder)
         attempted = True
         scoped("create", "-f", str(manifest_path))
         deadline = time.monotonic() + 120
