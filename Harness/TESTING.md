@@ -269,3 +269,13 @@ python Harness/harness.py run-s2 --run-config Harness/run.remote.example.json --
 ```
 
 회차 시작 시 Ready인 Pod별로 포트 포워딩을 열고 평가 PC에서 요청한다. RTT 매핑을 생략하거나 측정이 실패하면 보정 TTFT는 null이다. raw/<run_id>/trace.json은 예정 일정, requests.jsonl은 워밍업과 측정 요청의 실제 결과다. request_id로 두 기록을 연결한다. 시작 시 준비되지 않은 Pod의 요청도 not_running으로 기록한다. 측정 구간에 예정된 요청만 요약하며, 워커 64개가 모두 사용 중이면 client_overload로 기록한다. 측정 요청 중 성공 요청의 지연값이 누락되면 SLO 위반율은 null이다.
+
+## S1·S2 회차 집계
+
+```powershell
+python Harness/harness.py aggregate
+# 다른 결과 폴더에서 실행한 경우
+python Harness/harness.py aggregate --out .\my-results
+```
+
+결과 폴더의 meta/*.json에서 완료된 real_gpu S1·S2를 읽어 summary.csv에 추가한다. 기존 행과 같은 회차는 건너뛰고 값이 충돌하면 파일을 보존하고 종료한다. incomplete에 표시된 실패·진행 중 회차는 별도 확인한다. S2는 측정 구간 요청만 집계하며 S1의 요청·지연 열과 미측정 값은 빈칸이다. 이전 회차의 GPU 구성은 raw/<run_id>/plan.json에 보존된 GPU 수로 복원하며 정보가 없으면 빈칸이다.

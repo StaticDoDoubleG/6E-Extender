@@ -5,6 +5,7 @@ from uuid import uuid4
 from k3d_deploy import PERFORMANCE_FIELDS, deploy_batch
 from pod_template import load_pod_template
 from storage import timestamp
+from round_summary import gpu_set_from_plan
 
 
 def deploy_s1(out, cluster, plan):
@@ -28,6 +29,7 @@ def deploy_round(out, cluster, plan, workload=None):
     meta = dict(schema_version=1, result_kind="s1_deployment" if workload is None else "s2_load", backend=cluster.backend,
                 gpu="physical", workload="pod_template", run_id=run_id, context=cluster.context,
                 namespace=namespace, scheduler_name=plan["scheduler_name"], scenario=scenario, rho=plan["rho"],
+                gpu_set=gpu_set_from_plan(plan),
                 config=plan["config"], seed=plan["seed"], profile_sha256=plan["profile_sha256"],
                 run_config=cluster.public_settings(), started_at=timestamp(),
                 status="running", cleanup="not_required", errors=[], expected=expected,

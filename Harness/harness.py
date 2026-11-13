@@ -107,7 +107,7 @@ def run_demo(out, settings):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "plan-round", "deploy-s1", "run-s2", "render", "demo", "analyze", "k3d-smoke",
+    parser.add_argument("command", choices=("plan", "plan-round", "deploy-s1", "run-s2", "aggregate", "render", "demo", "analyze", "k3d-smoke",
                                             "k3d-deploy", "k3d-failure", "show-config", "preflight",
                                             "template-render", "template-deploy"))
     parser.add_argument("--template", type=Path, help="Pod or Deployment template (JSON/YAML)")
@@ -125,7 +125,7 @@ def main(argv=None):
     parser.add_argument("--settings", type=Path, default=ROOT / "settings.demo.json",
                         help="Settings for plan/demo (analyze uses saved experiment settings)")
     args = parser.parse_args(argv)
-    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") or args.command in ("template-deploy", "deploy-s1", "run-s2") else ROOT / "outputs" / "demo"
+    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") or args.command in ("template-deploy", "deploy-s1", "run-s2", "aggregate") else ROOT / "outputs" / "demo"
     out = (args.out or default_out).resolve()
     try:
         run_config = None
@@ -148,6 +148,10 @@ def main(argv=None):
             run_config = load_run_config(args.run_config)
         if args.command != "preflight" and any((args.scheduler_deployment, args.server_url, args.model)):
             raise ValueError("Probe options require preflight")
+        if args.command == "aggregate":
+            from round_summary import aggregate
+            print(json.dumps(aggregate(out), indent=2))
+            return 0
         if args.command in ("plan-round", "deploy-s1", "run-s2"):
             from round_plan import plan_round
             if not run_config or args.settings == ROOT / "settings.demo.json":
