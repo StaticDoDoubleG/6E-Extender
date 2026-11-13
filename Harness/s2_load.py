@@ -69,7 +69,7 @@ def dispatch(plan, trace, endpoints, folder, workers=64):
     return summary
 
 
-def run_s2(out, cluster, plan, port, targets=None):
+def run_s2(out, cluster, plan, port, targets=None, *, run_id=None):
     if plan["scenario"] != "S2":
         raise ValueError("run-s2 requires an S2 plan")
     trace = arrival_trace(plan["pods"], plan["requests_per_second"], plan["seed"],
@@ -97,4 +97,4 @@ def run_s2(out, cluster, plan, port, targets=None):
                         failure = dict(status="failed", error=str(exc))
                 endpoints[pod["name"]] = (name, local_port, rtt, failure)
             meta["measurements"].update(dispatch(plan, trace, endpoints, folder))
-    return deploy_round(out, cluster, plan, workload)
+    return deploy_round(out, cluster, plan, workload, run_id=run_id)

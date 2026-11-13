@@ -107,7 +107,7 @@ def run_demo(out, settings):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "plan-round", "deploy-s1", "run-s2", "aggregate", "render", "demo", "analyze", "k3d-smoke",
+    parser.add_argument("command", choices=("plan", "plan-round", "deploy-s1", "run-s2", "run-series", "aggregate", "render", "demo", "analyze", "k3d-smoke",
                                             "k3d-deploy", "k3d-failure", "show-config", "preflight",
                                             "template-render", "template-deploy"))
     parser.add_argument("--template", type=Path, help="Pod or Deployment template (JSON/YAML)")
@@ -124,30 +124,44 @@ def main(argv=None):
                         help="Output root (default: Harness/outputs/demo, or data/results for k3d commands)")
     parser.add_argument("--settings", type=Path, default=ROOT / "settings.demo.json",
                         help="Settings for plan/demo (analyze uses saved experiment settings)")
+    parser.add_argument("--configs", nargs="+", choices=CONFIGS)
+    parser.add_argument("--seeds", nargs="+", type=int)
+    parser.add_argument("--series-id", help="Name of a repeatable experiment series")
     args = parser.parse_args(argv)
-    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") or args.command in ("template-deploy", "deploy-s1", "run-s2", "aggregate") else ROOT / "outputs" / "demo"
+    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") or args.command in ("template-deploy", "deploy-s1", "run-s2", "run-series", "aggregate") else ROOT / "outputs" / "demo"
     out = (args.out or default_out).resolve()
     try:
         run_config = None
         targets = None
         if args.rtt_targets:
             from node_rtt import load_targets
-            if not args.stream and args.command != "run-s2":
+            if not args.stream and args.command not in ("run-s2", "run-series"):
                 raise ValueError("--rtt-targets requires --stream")
             targets = load_targets(args.rtt_targets)
         if args.stream and args.http_port is None:
             raise ValueError("--stream requires --http-port")
         if args.rtt_median_ms is not None and (not args.stream or not math.isfinite(args.rtt_median_ms) or args.rtt_median_ms < 0):
             raise ValueError("--rtt-median-ms requires --stream and a finite nonnegative RTT")
-        if args.http_port is not None and (args.command not in ("template-deploy", "run-s2") or not 1 <= args.http_port <= 65535):
+        if args.http_port is not None and (args.command not in ("template-deploy", "run-s2", "run-series") or not 1 <= args.http_port <= 65535):
             raise ValueError("--http-port requires template-deploy and a port between 1 and 65535")
         if args.run_config:
             from run_config import load_run_config
-            if args.command not in ("show-config", "preflight", "plan-round", "deploy-s1", "run-s2") and not args.command.startswith(("k3d-", "template-")):
+            if args.command not in ("show-config", "preflight", "plan-round", "deploy-s1", "run-s2", "run-series") and not args.command.startswith(("k3d-", "template-")):
                 raise ValueError("--run-config requires a cluster command")
             run_config = load_run_config(args.run_config)
         if args.command != "preflight" and any((args.scheduler_deployment, args.server_url, args.model)):
             raise ValueError("Probe options require preflight")
+        if args.command == "run-series":
+            from series import run_series
+            if not (run_config and args.series_id and args.configs and args.seeds):
+                raise ValueError("run-series requires --run-config, --series-id, --configs and --seeds")
+            if args.rtt_median_ms is not None or args.template or args.settings == ROOT / "settings.demo.json":
+                raise ValueError("Use round --settings and optional S2 --rtt-targets for run-series")
+            print(json.dumps(run_series(out, run_config, args.settings, args.series_id,
+                                        args.configs, args.seeds, args.http_port, targets), indent=2))
+            return 0
+        if any(x is not None for x in (args.series_id, args.configs, args.seeds)):
+            raise ValueError("Series options require run-series")
         if args.command == "aggregate":
             from round_summary import aggregate
             print(json.dumps(aggregate(out), indent=2))

@@ -8,15 +8,15 @@ from storage import timestamp
 from round_summary import gpu_set_from_plan
 
 
-def deploy_s1(out, cluster, plan):
+def deploy_s1(out, cluster, plan, *, run_id=None):
     if plan["scenario"] != "S1" or plan["rho"] is not None:
         raise ValueError("deploy-s1 requires scenario S1 and null rho")
-    return deploy_round(out, cluster, plan)
+    return deploy_round(out, cluster, plan, run_id=run_id)
 
 
-def deploy_round(out, cluster, plan, workload=None):
+def deploy_round(out, cluster, plan, workload=None, *, run_id=None):
     scenario = plan["scenario"]
-    run_id = scenario.lower() + "-" + uuid4().hex
+    run_id = run_id or scenario.lower() + "-" + uuid4().hex
     namespace = cluster.experiment_namespace
     manifests = []
     expected = {}

@@ -279,3 +279,16 @@ python Harness/harness.py aggregate --out .\my-results
 ```
 
 결과 폴더의 meta/*.json에서 완료된 real_gpu S1·S2를 읽어 summary.csv에 추가한다. 기존 행과 같은 회차는 건너뛰고 값이 충돌하면 파일을 보존하고 종료한다. incomplete에 표시된 실패·진행 중 회차는 별도 확인한다. S2는 측정 구간 요청만 집계하며 S1의 요청·지연 열과 미측정 값은 빈칸이다. 이전 회차의 GPU 구성은 raw/<run_id>/plan.json에 보존된 GPU 수로 복원하며 정보가 없으면 빈칸이다.
+
+## 구성·시드 반복 실행과 재개
+
+같은 S1 또는 S2 설정을 공유하는 구성만 한 묶음으로 실행한다. 구성 목록 순서대로 각 시드를 실행하며, 회차 설정의 config와 seed는 명령 값으로 대체한다. 여러 스케줄러를 비교할 때는 클러스터 접속 설정에서 scheduler_name을 생략한다. B2·B3처럼 템플릿이나 노드 준비 조건이 다른 구성은 해당 설정을 준비한 뒤 별도 묶음으로 실행한다.
+
+```powershell
+# S1 · 실제 배포
+python Harness/harness.py run-series --run-config Harness/run.remote.example.json --settings Harness/round.s1.local.json --series-id pilot-s1 --configs b1 p1 p2 --seeds 1 2 3
+# S2 · 실제 배포 및 부하
+python Harness/harness.py run-series --run-config Harness/run.remote.example.json --settings Harness/round.s2.local.json --series-id pilot-s2 --configs b1 p1 p2 --seeds 1 2 3 --http-port 8080 --rtt-targets .\rtt-targets.json
+```
+
+회차마다 제출 전 series/<series-id>.json에 run_id를 기록한다. 실패하면 같은 명령을 다시 실행한다. 완료 및 정리 확인된 회차는 건너뛰며, 정리가 확인되지 않은 마지막 시도는 해당 run_id의 Pod만 정리한 후 새 run_id로 재시도한다. 결과 루트가 같아야 이전 기록을 찾는다. 입력·시드 순서를 변경하거나 독립 반복 측정을 할 때는 새 series-id를 사용한다. 마지막 회차가 끝나면 summary.csv를 집계한다. 프로세스 강제 종료로 series/.harness.lock이 남았다면 같은 결과 폴더에서 실행 중인 반복 실행기가 없는지 확인한 후 잠금 파일만 제거하고 재개한다.

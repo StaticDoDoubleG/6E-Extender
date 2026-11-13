@@ -35,8 +35,12 @@ def profile_capacity(rows, gpus):
     return peaks, {m: groups["rtx3070", (m,)][m] for m in MODELS}
 
 
-def plan_round(cluster, path):
+def plan_round(cluster, path, *, config_override=None, seed_override=None):
     settings = read_json(path)
+    if config_override is not None:
+        settings['config'] = config_override
+    if seed_override is not None:
+        settings['seed'] = seed_override
     config, scenario, seed = settings["config"], settings["scenario"], settings["seed"]
     validate_seeds([seed])
     if cluster.backend != "real_gpu" or config not in CONFIGS or scenario not in ("S1", "S2"):
