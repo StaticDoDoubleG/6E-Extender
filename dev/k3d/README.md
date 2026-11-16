@@ -25,7 +25,7 @@ Docker 안에 쿠버네티스 노드 3개(RTX 3070 8GB / RTX 3050 6GB / GTX 1050
 |---|---|---|
 | Docker | 실행 중이어야 함 (Windows는 Docker Desktop) | |
 | k3d | Docker 안에 k3s 클러스터를 만드는 도구 | [k3d 문서](https://k3d.io/stable/) |
-| kubectl 1.24 이상 | `--subresource` 옵션이 필요함 | [kubectl 설치](https://kubernetes.io/docs/tasks/tools/) |
+| kubectl 1.36.x | 고정한 k3s 1.36.5에 맞춤 (`--subresource` 사용) | [kubectl 설치](https://kubernetes.io/docs/tasks/tools/) |
 | Python 3 | 추가 패키지는 필요 없음 | |
 
 ## 2. 사용법
@@ -41,6 +41,10 @@ python k3d.py down      # 클러스터 삭제
 
 - 노드가 초기화됐거나 라벨이 사라졌으면 `python k3d.py fake`로 자원·라벨만 다시 등록할 것.
 - Windows에서는 `python` 대신 `py`를 쓸 수도 있다.
+- 클러스터는 k3s `v1.36.5-k3s1`, API 주소 `https://127.0.0.1:6550`을 사용한다. 포트가 사용 중이면 생성 전에 `k3d-config.yaml`에서 변경한다. 기존 클러스터에는 생성 옵션 변경이 적용되지 않는다.
+- 별도의 `KUBECONFIG` 파일 경로를 환경 변수로 지정하면 개인 kubeconfig와 분리할 수 있다. 스크립트는 현재 context를 전환하지 않는다.
+- 메모리가 제한된 환경에서는 `python k3d.py up --servers-memory 2g --agents-memory 768m`처럼 노드별 상한을 지정할 수 있다. Docker 전체 상한과 호스트 여유 메모리는 별도로 확보한다.
+- 구형 Docker의 cgroup v1 때문에 kubelet이 기동을 거부할 때만 `--allow-cgroup-v1`을 추가한다. Kubernetes 1.36의 기본 거부를 **검증용 노드에 한해서** 해제하며 호스트 설정은 바꾸지 않는다. 일반 환경에서는 기본값을 사용한다. [Kubernetes cgroup 안내](https://v1-36.docs.kubernetes.io/docs/concepts/architecture/cgroups/)를 참고한다.
 
 ## 3. 안전 규칙
 - 모든 kubectl 명령에 `--context k3d-gpu-sim`을 붙일 것. 스크립트는 항상 붙이지만, 직접 칠 때 빠뜨리면 **실제 GPU 클러스터에 명령이 갈 수 있다.**
@@ -63,7 +67,8 @@ python k3d.py down      # 클러스터 삭제
 
 ## 6. 한계
 - 제품 라벨 문자열(`gpus.json`의 `product`)은 실제 GFD 값으로 확인이 필요함.
-- 스크립트는 문법 검사만 했고 실제 k3d에서 실행해 보지는 못함. **처음 쓰는 사람이 `up`이 끝까지 되는지 확인하고, 문제가 있으면 공유할 것.**
+- 2026-11-10 Windows Docker Desktop에서 새 클러스터 생성부터 자원 등록·실제 파드 배치·삭제까지 실행했다. GPU allocatable의 비동기 반영을 기다린 뒤 준비 완료를 보고한다.
+- P1 8개 제출·재시작 복구와 P2 3개 후보 점수·배치 결과는 [검증 기록](../../Extender/docs/VALIDATION.md#k3d-3개-가짜-gpu-노드-검증-2026-11-10)을 확인한다. 실제 GPU·device plugin·CUDA 성능은 검증하지 않는다.
 
 ## 7. 레퍼런스
 - [k3d 설정 파일](https://k3d.io/stable/usage/configfile), [k3d 문서](https://k3d.io/stable/)

@@ -1,0 +1,256 @@
+# 로컬 검증 기록
+
+검증은 2026-11-05부터 2026-11-10(KST)까지 진행했다. 첫 절은 사용자가 VM 콘솔에서 공유한 출력에 근거하며, 이후 직접 실행한 검증은 날짜별 후속 절에 기록했다. 최신 k3d 결과는 마지막 절을 확인한다.
+
+## 환경과 범위
+
+- Ubuntu 22.04, k3s v1.36.5+k3s1, kube-scheduler v1.36.5
+- manager와 worker1 VM, 가짜 GPU 라벨 3070 8192 MiB와 3050 6144 MiB
+- Go 1.26.2, Contracts 샘플 프로파일, 모델을 실행하지 않는 busybox 더미 파드
+- Extender는 manager에서 직접 실행, 보조 스케줄러는 Docker 호스트 네트워크로 실행
+- 테스트 네임스페이스는 extender-p1-check
+- 테스트 설정은 GPU 자원 요청과 managedResources를 생략했다. 실제 GPU 확장 자원 경로는 검증 전이다.
+
+## 확인 결과
+
+| 항목 | 관측 결과 |
+|---|---|
+| Go 테스트 | TestProfile, TestParsePod, TestSchedulingHTTP, TestLexicographicRanking, TestGateExpiryAndStaleRelease 통과, exit=0 |
+| 빌드 | Linux 실행 파일 생성 성공 |
+| P1 정상 배치 | manager에서 Running, Filter·Bind 각 1회, 장부 2244 MiB |
+| 삭제와 장부 정리 | 정상 삭제 후 장부 지표 행 제거 |
+| 용량 제한 | 4개 중 3개 Running·1개 Pending, 장부 6732 MiB |
+| 재시작 복구 | Extender 재시작 후 6732 MiB 복원, 배치 수 유지 |
+| 용량 반환과 재배치 | 기존 파드 삭제 후 대기 파드 Running, 3개분 장부 유지 |
+| 8개 일괄 제출 | 3개 Running·5개 Pending, 장부 6732 MiB, 락 만료 0회 |
+| P2 첫 배치 | Prioritize 호출 1회·오류 0회, manager 선택 |
+| P2 동거 손실 반영 | 두 번째 파드는 worker1 선택, 누적 Prioritize 2회·오류 0회, 장부 2244/2158 MiB |
+| 잘못된 표 | 빈 배열 거부 로그, 기존 2244/2158 MiB 유지 |
+| 갱신 보류 | 정상 수정 표를 넣어도 기존 파드가 있는 동안 2244/2158 MiB 유지 |
+| 정상 갱신 | 장부가 빈 후 새 파드의 manager VRAM이 2344 MiB로 변경 |
+| 원본 복원 | 원본 파일 복원 명령 실행 확인. 마지막 원본 재적용 로그는 추가 확인 필요 |
+
+P2 선택 변화는 샘플의 TPS 손실 비교를 실제 스케줄러로 확인한 결과다. TPOT 100ms 초과에 따른 선택 역전과 VRAM 사용률 동률 해소의 클러스터 시나리오는 별도로 수행하지 않았다. 세 비교 기준 자체는 단위 테스트로 확인했다.
+
+## 관측한 환경 문제
+
+처음 VM 테스트는 1시간 이상 출력 없이 진행되어 사용자가 중단했다. 당시 로그가 재부팅 후 사라져 원인을 확정하지 못했다. 이후 Go를 홈 디렉터리에 설치하고 GOMAXPROCS=2, -p 1로 실행해 통과했다.
+
+Docker 컨테이너 정리 중 VM의 CPU soft lockup과 watch 연결 끊김이 관측됐다. 이후 명령 응답과 노드 Ready 상태를 확인하고 검증을 재개했다. 지연의 원인은 확정하지 않았다.
+
+## 다음 검증 (2026-11-05 시점)
+
+- F 확정 후 락 만료, 늦은 Bind, 불확실한 Bind 결과와 재시도
+- 팀 배포 매니페스트, ServiceAccount, Service DNS 및 ConfigMap 볼륨 갱신
+- 실제 GPU 자원 요청과 시분할 환경
+- 실측 프로파일의 VRAM 및 TPOT 예측 오차, CUDA OOM, 처리 시간 목표
+- 강제 삭제와 Extender 재시작이 겹치는 경우의 장부 유지 전략
+
+## 2026-11-10 영속 장부 변경 검증
+
+Windows에서 SQLite 파일과 모의 Kubernetes API를 사용한 자동 테스트를 추가했다. 예약 저장 후 비정상 프로세스 종료, Bind 전 종료 후 재개, 응답 유실, 중복 요청·용량 경쟁, 저장 실패, 초기 API 실패, 강제 삭제 후 재시작, 재시도 상한, UID 재생성과 수동 해제 조건을 검증한다.
+
+client-go의 실제 List/Watch/Get/Bind HTTP 경로로 서버를 기동·종료·재기동하는 테스트도 포함한다. 이 결과를 이전 VM 결과와 합쳐 새 영속 볼륨 배포까지 통과했다고 해석하지 않는다. 새 구현의 로컬 VM 절차는 [RECOVERY.md](RECOVERY.md)에 있다.
+
+최종 검사에서 24개 테스트가 통과했다. 별도 프로세스용 TestCrashWriter는 일반 실행에서 건너뛰고 상위 테스트가 직접 실행해 종료 코드와 장부를 검사한다. go vet, Windows 빌드와 CGO 없는 Linux/amd64 교차 빌드, 배포 YAML의 구문·주요 연결 검사도 수행했다.
+
+race detector는 설치된 C 컴파일러의 64비트 모드 미지원으로 실행하지 못했다. 동시 요청은 결정적인 경합 테스트로 검증했다. 이후 수행한 새 구현의 VM·컨테이너·PV/PVC 결과는 다음 절에 구분해 기록한다.
+
+복구 Bind의 GPU 슬롯 초과를 막기 위해 활성 예약의 GPU 요청 수도 영속 저장·집계한다. GPU 자원 요청이 있는 경우 노드 Ready·스케줄 가능 여부와 allocatable 슬롯을 함께 확인한다. GPU 요청이 없는 기존 더미 테스트는 이 검사를 생략한다. 이 추가 경계 검증은 전용 실험 노드 전제를 사용한다.
+
+## 2026-11-10 SSH 직접 검증
+
+기존 Linux/amd64 실행 파일로 distroless static-debian12 런타임 이미지를 만들었다. 저장소 Dockerfile의 Go 빌드 단계 전체를 VM에서 다시 실행한 결과는 아니다. Docker 실행은 UID/GID 1000, 읽기 전용 루트 파일시스템, capabilities 제거, 기존 `state/ledger.db`를 사용했다.
+
+| 항목 | 관측 결과 |
+|---|---|
+| 정상 컨테이너 재시작 | 활성 1개 2244 MiB 복원, ready=1, storage_errors=0 |
+| 장부 중복 소유 | 실행 중 같은 장부를 여는 별도 프로세스 거부 |
+| 식별자 오연결 | 서버 정지 후 잘못된 ID로 열면 identity/format mismatch로 종료 |
+| 없는 장부 | 정상 실행 모드에서 생성하지 않고 오류 종료 |
+| 수동 해제 기록 | 이전 사용자 검증의 released tombstone이 재기동 후에도 유지 |
+| 4개 제출 | 3개 Running, 1개 Pending, 6732 MiB만 점유 |
+| SIGKILL 후 재기동 | confirmed 3개·6732 MiB 복원, storage_errors=0 |
+| 정상 삭제 후 재배치 | 삭제된 1개분을 반환하고 대기 파드 배치, 6732 MiB 유지 |
+
+### Kubernetes 배포와 ConfigMap
+
+팀 배포와 분리된 `extender-durable-system`/`extender-durable-work`에서 배포 매니페스트 사본을 적용했다. 충돌 방지를 위해 일부 리소스명에 `vmcheck-` 접두사를 붙였다. local PV 경로는 `/home/ngds/extender-p1-check/container-check/pv-ledger`, 노드는 manager, 이미지 배포는 기존 VM 레지스트리 `10.0.2.10:5000`을 사용했다. 실제 GPU가 없으므로 사본의 scheduler 설정에서 managedResources만 생략했다.
+
+UID/GID/fsGroup 65532, 읽기 전용 컨테이너, ServiceAccount, Role/ClusterRole, Service DNS, ConfigMap 일반 볼륨, Recreate 전략은 배포 설정을 사용했다.
+
+| 항목 | 관측 결과 |
+|---|---|
+| local PV/PVC | 1Gi·RWO·Retain, Bound |
+| 명시적 초기화 Job | 비루트 UID 65532에서 Completed |
+| Extender·스케줄러 Deployment | 정상 기동, informer와 스케줄러 인증 정보 조회에 권한 오류 없음 |
+| Service DNS 경유 배치 | 더미 파드 Running, Filter/Bind 각각 1회, 2244 MiB |
+| Deployment 교체 | 같은 PVC에서 confirmed 1개·2244 MiB 복원 |
+| 잘못된 ConfigMap | 투영된 빈 배열을 거부한 로그 확인, 2244 MiB 유지 |
+| 정상 변경 보류 | 활성 점유가 있는 동안 2244 MiB 유지 |
+| 빈 장부에서 갱신 | 갱신 로그와 새 파드의 2344 MiB 확인 |
+| 원본 복원 | 샘플 원본 ConfigMap 재적용 및 profile updated 로그 확인 |
+
+Deployment 교체 직후 readiness가 올라온 뒤에도 Service 연결이 잠시 거부됐다. 이후 동일 Service IP에서 복원 지표를 확인했다. readiness 완료와 호출 측의 Service 경로 전환이 동시에 끝난다고 가정하지 않는다.
+
+### 실제 API에 대한 Bind 장애 주입
+
+`extender-bind-check` 네임스페이스의 전용 파드에만 수행했다. 로컬 kubectl proxy 앞의 테스트 프록시로 Bind 요청 또는 응답을 지연시키고 Extender를 SIGKILL한 뒤, 같은 SQLite 파일로 재기동했다. client-go의 List/Watch/Get/Bind는 실제 k3s API를 사용했다. 보조 스케줄러는 중지하고 테스트 호출자가 Bind 엔드포인트를 직접 호출했다. 세 테스트는 Kubernetes API 서버나 노드를 중단하지 않는다.
+
+| 종료 지점 | 재기동 후 결과 |
+|---|---|
+| 예약 저장, API로 전달 전 | 자동 재시도 1회, API 201, confirmed·2244 MiB |
+| API 처리 완료, 응답 반환 전 | 기존 배치 대조, 자동 재시도 0회, confirmed·2244 MiB |
+| 원래 요청 전달을 재기동 이후까지 지연 | 자동 재시도 1회가 201로 성공, 원래 요청은 뒤늦게 409, confirmed·2244 MiB |
+
+모든 경우 동일 UID의 점유가 중복 증가하지 않았고, 호출자는 연결 종료를 관측했다. 각 회차의 정상 삭제 후 released 전환도 확인했다. 두 번째 경우에는 API watch가 응답보다 먼저 성공을 알릴 수 있으므로 종료 직전 장부 상태를 reserved로 한정하지 않는다.
+
+증거는 VM의 `~/extender-p1-check/results/`에 있다. Bind 장애 주입 결과는 `bind-fault-1794292644/summary.json`, 실행 스크립트는 `container-check/bind_recovery_check.py`에 보관했다.
+
+### 수동 해제 검증의 중단 지점
+
+PVC 장부에 테스트 파드 `extender-durable-work/pvc-manual-review`를 직접 Bind하고 Running을 확인했다. 이어 Extender Deployment를 replicas=0으로 내려 오프라인 관리 절차를 준비했다. 컨테이너 안에서 PID 1에 신호를 보내는 방법으로는 종료를 확인하지 못했으며, 파드는 마지막 조회에서 Running이었다. 이 시도는 수동 해제 성공으로 계산하지 않는다.
+
+테스트 전용 finalizer로 API 객체를 잠시 유지하면서 kubelet의 종료 상태를 수집하는 대체 절차를 준비했으나, 그 SSH 연결 자체가 타임아웃되어 적용을 확인하지 못했다. 이후 여러 차례의 SSH 재접속도 실패했다. VirtualBox 콘솔 캡처에서 `watchdog: BUG: soft lockup`과 `rcu_sched ... starved`/RCU stall을 확인했다. VM이나 기존 k3s·Docker·업무 파드를 강제 재시작하지 않았다.
+
+마지막으로 확인한 상태는 다음과 같다. 재접속 시 실제 상태를 다시 조회하고 이어간다.
+
+- `extender-durable-system`의 Extender와 scheduler-p1 Deployment는 replicas=0이다.
+- `extender-durable-work/pvc-manual-review`와 그 confirmed 예약 2244 MiB가 남아 있다. UID는 VM의 `state/pvc-review.uid`에 저장했다.
+- Docker의 `extender-durable-check`, `extender-p1-scheduler`는 정지 상태다.
+- Bind 장애 주입 스크립트는 PASS 후 종료했고, 테스트용 native Extender와 API 프록시도 종료했다.
+- local PV/PVC와 초기화 Job, 전용 RBAC·네임스페이스는 정리 전이며 장부 데이터는 유지한다.
+
+재개 시 테스트 파드의 UID·finalizer·상태를 확인하고, kubelet의 종료 보고를 확보한 뒤 API 삭제를 완료한다. Extender를 재개해 needs_review 점유 보존을 확인하고 다시 정지한다. 같은 PVC를 마운트한 관리 Pod에서 운영자 보류·해제·감사 기록·released tombstone을 확인한 뒤 테스트 리소스를 정리한다. API NotFound만으로 예약을 해제하지 않는다. 이전에 사용자가 native 실행으로 검증한 수동 보류·실제 CRI 조회·해제 결과와, 이번 PVC 관리 Pod 경로의 미완료 결과를 구분한다.
+
+### 재부팅 후 수동 해제 검증 재개
+
+사용자가 manager VM을 재부팅한 뒤 SSH로 검증을 재개했다. 초기 SSH 타임아웃 후 접속에 성공했고, manager Ready, 같은 PV/PVC Bound, 기존 테스트 UID와 장부 보존을 확인했다. Extender와 스케줄러의 replicas=0 설정도 유지됐다.
+
+전용 finalizer로 테스트 파드 객체를 유지한 채 정상 삭제를 요청해 kubelet 종료 상태를 수집했다. 종료 기록은 exitCode 255·reason Unknown이었으므로 이 값만으로 수동 해제하지 않았다. 객체 삭제 후 재기동에서 needs_review 1개·2244 MiB·ready=1·storage_errors=0이 확인됐다.
+
+추가로 manager의 실제 CRI 소켓에 대해 UID별 조회를 수행해 컨테이너와 샌드박스가 모두 0개임을 확인했다. 조회 도구와 런타임 소켓은 전용 임시 Docker 컨테이너에 마운트했으며 CRI 변경 명령은 실행하지 않았다.
+
+Extender를 정지한 뒤 같은 PVC를 마운트한 비루트 UID 65532 관리 Pod에서 `review`, `release`, `list`를 순서대로 실행했다. 세 Pod가 모두 Succeeded였고, 해당 UID는 released·ManualHold=true로 남았다. 서버가 정지된 상태의 장부 사본에 SQLite quick_check를 수행해 ok를 확인했고, history에 작업자 vm-validation의 보류·해제 두 기록과 CRI 종료 확인 근거가 보존된 것을 확인했다. 이후 Extender Deployment의 정상 재기동도 확인했다.
+
+증거는 VM의 `results/pvc-after-host-reboot.txt`, `pvc-runtime-terminated.json`, `pvc-cri-containers.json`, `pvc-cri-sandboxes.json`, `pvc-admin-*.txt`, `pvc-ledger-snapshot.db`에 있다. 이 재부팅으로 기존 장부와 local PV 데이터가 유지된 것은 확인했지만, 모든 쓰기 타이밍의 전원 장애 원자성이 검증된 것은 아니다.
+
+마지막으로 해제 후 재기동 지표 확인과 테스트 리소스 삭제를 시작하려던 SSH 연결이 타임아웃되어 해당 명령의 적용을 확인하지 못했다. 이후 여러 차례의 재접속도 실패했고, 재부팅 이후 콘솔에도 CPU soft lockup이 다시 발생했다. 마지막 확인 상태는 Extender Deployment replicas=1, scheduler-p1 replicas=0이며 관리 Pod 3개는 Succeeded다. 테스트 워크로드는 삭제됐고 그 UID의 장부는 released다. PV/PVC·테스트 네임스페이스·RBAC·정지된 Docker 테스트 컨테이너는 정리 전이다. API 및 실제 CRI 종료 확인과 장부 해제는 통과했지만, 최종 재기동 지표와 리소스 정리까지 완료한 것으로 기록하지 않는다.
+
+이후 VM 원인 진단 중 SSH가 회복되어 남은 절차를 완료했다. 해제 후 재기동에서 ready=1, storage_errors=0이며 활성 VRAM·장부 항목 지표 행이 없음을 확인했다. 전용 네임스페이스 3개, Deployment·Service·ConfigMap·ServiceAccount·RBAC 및 Docker extender-durable-check를 제거했다. 네임스페이스와 전용 권한 부재를 확인하고 Released 상태의 테스트 PV 객체도 삭제했다. Retain 정책의 호스트 장부 디렉터리와 results 증거 파일은 보존했다. 기존 extender-p1-check 및 다른 업무 네임스페이스는 유지했다. 따라서 이번 PVC 수동 해제·재기동 확인·테스트 리소스 정리는 완료됐다.
+
+### 호스트 가상화 진단
+
+VirtualBox 7.2.16 로그에 `Attempting fall back to NEM: VT-x is not available`과 `WHvCapabilityCodeHypervisorPresent is TRUE`가 있다. Windows의 HypervisorPresent=true, VBS 상태=2도 확인했다. VirtualBox는 Hyper-V 기반 백엔드를 사용하고 있다. VM 타이머 catch-up 포기 기록의 지연은 약 74초와 99초였으며, guest heartbeat가 수십 초 끊기는 기록과 Linux soft lockup이 함께 관측됐다.
+
+점검 시 호스트 CPU 사용률은 12%, 여유 RAM은 약 2GiB였고 게스트는 available 약 2.3GiB, swap 0이었다. 호스트 여유 메모리가 넉넉하지는 않지만 이 표본만으로 메모리 부족이 원인이라고 단정하지 않는다. Hyper-V/VBS와 VirtualBox 조합을 우선 비교할 후보로 정했으며 인과관계는 아직 확정하지 않았다. Windows 부팅·가상화·보안 설정은 변경하지 않았다.
+
+Oracle은 [VirtualBox와 Hyper-V의 동시 사용 성능 문제](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/Troubleshooting.html)를 문서화하고 있다. 다음 비교 검증은 사용자와 Windows 재부팅 및 보안·WSL2 영향 범위를 확인한 뒤 Hyper-V가 동작하지 않는 부팅에서 동일 VM의 soft lockup·SSH 지연·VirtualBox 백엔드를 대조하는 것이다.
+
+### 환경 제약과 남은 범위
+
+VM에서 load average가 30~40까지 상승하고 SSH 타임아웃·노드 NotReady·watch 재연결이 반복됐다. 응답 회복 후 적용 여부를 확인하고 재개했으며, 원인을 Extender로 확정하지 않았다. 이 환경의 소수 호출로 처리 지연 P95 목표를 판정하지 않는다.
+
+- 이 VM 회차의 Ready 노드는 manager 1대였다. 이후 새 영속 구현의 P2 다중 노드 선택은 아래 k3d 회차에서 검증했다.
+- 실제 device plugin·시분할 슬롯·VRAM·CUDA OOM·TPOT 정확도는 미검증이다. GPU 자원 요청과 managedResources 연결은 이후 가짜 확장 자원으로 검증했다.
+- 재부팅 후 기존 SQLite 장부·local PV 보존은 확인했다. 쓰기 도중의 디스크 전원 장애, 노드 단절의 fencing 및 팀 저장소에서는 별도 검증이 필요하다.
+- 이 VM 회차에서 남았던 race detector는 마지막 절의 Linux 컨테이너 검사에서 통과했다. 저장소 Dockerfile의 전체 빌드도 이후 k3d 회차에서 통과했다.
+
+## 커밋 전 검토 반영 후 검증 (2026-11-10)
+
+앞 절의 자동 Bind 재전송·횟수 상한 테스트는 변경 전 구현의 이력이다. 최종 구현은 Extender가 직접 Bind를 재전송하지 않고 kube-scheduler의 재시도로 기본 배치 검사를 다시 거친다. 영속 예약·동일 UID 중복 방지·원래 노드 제한·API 대조·경고·수동 해제는 유지했다. 자동 재전송 옵션, 장부 횟수·다음 시도 시각과 지표는 제거했다. 이전 장부 JSON의 해당 필드는 무시하고 기존 보류 상태를 임의 해제하지 않는다.
+
+동시에 ContainerStatusUnknown·Unknown 합성 종료 상태의 자동 해제를 막았다. Failed 파드의 종료가 불확실하면 needs_review로 점유를 유지한다. P2 Filter는 Prioritize와 같은 계산으로 신규·기존 파드 및 3070 단독 기준값을 모두 확인하고, 대체값까지 없는 후보를 제외한다. Bind 직전에도 성능 계산 가능 여부를 재확인한다. P1은 VRAM 판단만 수행한다. 비교용 스케줄러 A의 세 프로필 매니페스트도 추가했다.
+
+### 로컬 자동 검사
+
+- Go 1.26.2: 상위 테스트 28개 통과, 별도 프로세스 도우미 TestCrashWriter는 일반 실행에서 skip하고 부모 테스트가 직접 호출한다.
+- 기존 장부·경합·장애 테스트를 유지하면서 백그라운드 Bind 금지, 스케줄러의 반복 요청·원래 노드 후보 복귀, 불확실한 종료, P2 성능 누락을 검증했다.
+- go vet, Windows 빌드, CGO 없는 Linux/amd64 빌드 통과.
+- 모든 배포 YAML과 내장 스케줄러 설정의 구문·프로필명·B2 GPU 점수 자원·Extender 연결 관계 확인.
+- git diff --check 통과. 당시 미검증이던 race detector는 마지막 절에서 통과했다. 실제 GPU 평가는 남아 있다.
+
+### 실제 kube-scheduler v1.36.5 재시도
+
+기존 VM에 전용 네임스페이스 extender-scheduler-retry-check, 새 장부와 테스트용 HTTP/API 프록시, Docker 보조 스케줄러를 사용했다. GPU는 가짜 라벨과 샘플 프로파일이며 실제 GPU 자원 요청은 생략했다. 기본 k3s 스케줄러·업무 워크로드는 변경하지 않았다.
+
+| 시나리오 | 관측 결과 |
+|---|---|
+| 예약 저장 후 API Bind 전달 전 SIGKILL | 재기동에서 reserved·2244 MiB 유지 |
+| 재기동 시 원래 노드가 nodeSelector와 불일치 | 실제 스케줄러의 FailedScheduling 관측, 미배치 유지, 추가 API Bind 없음 |
+| 선택 조건 복원 후 Extender VRAM 후보 0개 | requires/MiB 탈락 이벤트 확인, reserved 유지, 추가 API Bind 없음 |
+| GPU memory 라벨 복원 이벤트 | 기본 큐 재시도로 같은 UID·같은 노드 배치, confirmed·2244 MiB 한 번만 점유 |
+| Extender 경로에서 HTTP 503 | 미배치·신규 예약 없음, 경로 복구 후 기본 백오프로 배치 |
+| 비교용 스케줄러 A | 실제 스케줄러가 최종 설정의 B1·B2·B3 프로필을 로드하고 각 이름의 더미 파드를 배치 |
+
+이 회차에서 라벨 복원 명령부터 배치 확인까지 약 1.389초, 503 경로 복원부터 확인까지 약 1.003초였다. 소수 기능 검증 표본이며 VM 시간 지연이 관측된 환경이므로 지연 상한이나 G9 성능 보장으로 사용하지 않는다. 이번 장애 복구 및 노드 변경 이벤트 경로에서는 별도의 재시도 유도 없이 진행됐다. CPU·메모리·taint 각각의 변경 시나리오를 별도로 실행한 것은 아니며, 기본 스케줄러 필터를 다시 거친다는 점을 nodeSelector로 확인했다. 이벤트 없는 내부 장부 변경만으로 즉시 재처리되는지, 무이벤트 대기의 주기 재평가 지연은 이번 시험으로 보장하지 않는다.
+
+결과는 VM의 results/scheduler-retry-1794297764/summary.json과 results/scheduler-retry-check.log, 실행 스크립트는 container-check/scheduler_retry_check.py에 보관했다. 종료 후 전용 네임스페이스·스케줄러 컨테이너·native Extender·API 프록시 제거, 임시 선택 라벨 제거와 GPU memory=8192 원상 복원을 확인했다. 결과와 장부 파일은 보존했다.
+
+## k3d 3개 가짜 GPU 노드 검증 (2026-11-10)
+
+### 환경과 적용 차이
+
+Windows Docker Desktop 4.27.1, Docker Engine 25.0.2 (desktop-linux), k3d 5.9.0, kubectl/kube-scheduler 1.36.5, k3s v1.36.5-k3s1을 사용했다. 서버 1개·에이전트 3개가 모두 Ready였다. 서버 메모리 상한은 2g, 에이전트는 각각 768m였다. 구형 Docker의 cgroup v1에서 Kubernetes 1.36이 기동을 거부해 검증 노드에만 `--kubelet-arg=fail-cgroupv1=false`를 추가했다. 호스트 가상화·보안 설정은 변경하지 않았다.
+
+저장소 Dockerfile 전체 빌드가 통과했다. 이미지 `gpu-extender:k3d-check`의 로컬 ID는 `sha256:0250f9f34e66ae25f7020aab4e7998a46ace4ab2bd5e0c6be8275e759fe31ad7`이다. Extender와 kube-scheduler 이미지를 k3d 노드에 import했다.
+
+`Extender/deploy`의 매니페스트를 사용하되 저장 노드를 `k3d-gpu-sim-server-0`, Extender 이미지를 위 테스트 태그로 치환했다. team-sched/exp, local PV/PVC, 초기화 Job, 비루트 UID 65532, ServiceAccount/RBAC, Service DNS 및 읽기 전용 루트 파일시스템을 유지했다. P1/P2의 managedResources도 유지했고, 모든 더미 파드는 `nvidia.com/gpu: 1`을 요청했다. 에이전트마다 GPU 4칸과 VRAM 라벨을 광고했다. 실제 device plugin은 설치하지 않았다.
+
+Contracts 원본은 변경하지 않았다. 세 번째 GPU의 P2 후보를 만들기 위해 샘플 표의 사본에 다음 **합성 테스트 행**만 추가했다. 실측값 또는 팀 프로파일로 사용하지 않는다.
+
+```json
+{"model":"qwen2.5-3b","gpu":"gtx1050ti","ctx":4096,"vram_mib":2250,"corunners":[],"tok_per_s":60.0,"tpot_ms":160.0,"ttft_ms":500.0}
+```
+
+### 관측 결과
+
+| 항목 | 결과 |
+|---|---|
+| 새 클러스터 생성 | up → 4개 노드 Ready → GPU allocatable 반영 완료 |
+| 배포 | 초기화 Job Complete, Extender·비교용·P1·P2 Deployment 모두 rollout 성공 |
+| 비교용 스케줄러 | sched-b1/b2/b3 파드 각각 Running; B2 분산 정책 전체나 B3 VRAM 요청 성능 평가를 의미하지 않음 |
+| P1 8개 일괄 제출 | 6 Running·2 Pending, 3070에 3개·3050에 2개·1050 Ti에 1개 |
+| P1 장부 | 각각 6732/4316/2250 MiB, confirmed 6개, storage_errors=0, 락 만료 0 |
+| Extender Deployment 재시작 | 새 Pod UID 확인, 같은 PVC에서 6732/4316/2250 MiB·confirmed 6개 복원 |
+| 용량 반환 | Running 1개 정상 삭제 후 Pending 1개가 해당 노드에 배치, 다시 6 Running·1 Pending |
+| 정상 정리 | 더미 파드 삭제 후 활성 VRAM·장부 항목 지표 행 없음 |
+| P2 빈 노드 점수 | 실제 HTTP Prioritize 응답: 3070=10, 3050=5, 1050 Ti=0 |
+| P2 실제 스케줄러 배치 | 첫 파드 3070, 두 번째 파드 3050; 장부 2244/2158 MiB |
+| P2 호출 | 재시작 이후 Prioritize 4회 중 직접 점수 조회 2회·실제 스케줄러 2회, prioritize_errors=0 |
+| 최종 상태 | ready=1, storage_errors=0, 활성 점유 없음 확인 후 테스트 클러스터 삭제 |
+
+P2에서는 세 노드 모두 성능 표가 있어 후보가 될 수 있었고, TPOT=160ms인 합성 1050 Ti 후보도 0점을 반환했다. SLO 위반 예측은 점수 요소이며 그 자체로 Filter 거부 조건이 아님을 확인했다. 동거 상태의 1050 Ti 조합은 표에 없으므로 이 회차로 해당 조합의 점수까지 검증한 것은 아니다.
+
+재시작 후 기존 port-forward가 종료된 Pod를 계속 가리켜 첫 지표 요청이 실패했다. 기존 연결 종료 후 새 Pod로 port-forward를 다시 열어 복원 값을 확인했다. Extender 장부 복구 실패는 아니었다.
+
+### 재현 순서와 증거
+
+별도 KUBECONFIG 파일과 Docker context desktop-linux를 사용해 개인 kubeconfig context를 바꾸지 않았다. 핵심 순서는 다음과 같다.
+
+1. `python dev/k3d/k3d.py up --allow-cgroup-v1 --servers-memory 2g --agents-memory 768m` (cgroup v2에서는 호환 옵션 생략).
+2. Dockerfile 빌드와 `k3d image import`, 위 합성 프로파일 ConfigMap 생성.
+3. 배포 안내대로 전용 저장 디렉터리 준비, PV/PVC·장부 ID·초기화 Job·Extender·스케줄러 적용.
+4. GPU를 요청하는 busybox 파드의 schedulerName을 전환하며 위 표의 배치·지표를 대조.
+5. 정상 삭제와 빈 활성 장부 확인 후 `python dev/k3d/k3d.py down`.
+
+실행 스크립트는 로컬 작업공간의 `tmp/k3d_check.py`, 원본 증거는 Windows 임시 폴더의 `extender-k3d-check`에 보관했다. `p1-burst.json`, `p1-burst.metrics`, `p1-restart.metrics`, `p1-replacement.json`, `p2-scores.json`, `p2-placement.json`, `p2.metrics`, `synthetic-profile.json`, `extender-final.log`를 포함한다. 임시 폴더의 kubeconfig는 접속 정보이므로 커밋하지 않는다. 클러스터 삭제로 테스트 장부 볼륨은 제거했으며 팀·VM의 기존 장부는 변경하지 않았다.
+
+### 남은 범위
+
+이 결과는 스케줄링·영속 복구 기능 검증이다. 실제 GPU/device plugin/시분할 할당, 모델 로딩과 CUDA OOM, VRAM 오차 및 TPOT 예측 정확도, 팀 저장소의 장애 복구와 G9 처리 지연 평가는 남아 있다. race detector는 아래 후속 검사에서 통과했다. 첫 P1 burst에서 Bind 6회 중 5회만 100ms 이하였고 1회는 250ms 초과·1초 이하였다. 작은 표본이므로 P95나 G9 통과로 판정하지 않으며 실제 평가 환경에서 측정해야 한다.
+
+## Linux race detector 검사 (2026-11-10)
+
+Docker Desktop의 Linux/amd64 컨테이너에서 Go 1.26.2, GCC 12.2.0, CGO_ENABLED=1로 실행했다. Windows의 32비트 MinGW는 변경하지 않았다. 저장소를 `/workspace`에 읽기 전용으로 연결하고 `/workspace/Extender`에서 다음 명령을 수행했다.
+
+```bash
+CGO_ENABLED=1 GOMAXPROCS=2 go test -race -p 1 -count=1 -timeout=10m -v ./...
+```
+
+- 상위 테스트 28개 PASS, subprocess 도우미 TestCrashWriter 1개 SKIP, 패키지 결과 PASS·exit=0·6.983초.
+- 도우미는 TestLedgerSurvivesAbruptExit가 같은 race 계측 실행 파일의 별도 프로세스로 호출한다.
+- 동시 스케줄러 재시도, 동시 Bind, API 응답 유실, 영속 장부·재기동 복구, 프로파일 갱신을 포함했다. 데이터 레이스 보고는 없었다.
+- 최초 이미지 빌드에서는 배포용 `.dockerignore`가 테스트 파일을 제외하여 `[no test files]`가 출력됐다. 이를 통과 근거로 사용하지 않고, 테스트와 Contracts를 포함한 실제 저장소 마운트로 재실행한 위 결과를 사용했다.
+
+검사용 이미지는 golang:1.26.2-bookworm 기반 `gpu-extender:race-check`이며 실행 컨테이너에는 CPU 2개·메모리 3g 상한을 적용하고 종료 후 자동 제거했다. 원본 로그는 로컬 작업공간의 `tmp/extender-race-check.log`에 보관했다. 실행된 테스트 경로에서 레이스가 검출되지 않았다는 결과이며, 모든 실행 순서에 대한 무경합 증명이나 처리 지연 평가를 의미하지 않는다. GPU·팀 클러스터 통합 검증 범위는 그대로 남아 있다.

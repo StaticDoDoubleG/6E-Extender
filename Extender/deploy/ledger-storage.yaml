@@ -1,0 +1,34 @@
+# Replace the storage node and prepare this directory before applying.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: gpu-extender-ledger
+spec:
+  capacity:
+    storage: 1Gi
+  volumeMode: Filesystem
+  accessModes: ["ReadWriteOnce"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  local:
+    path: /var/lib/gpu-extender
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: ["REPLACE_STORAGE_NODE"]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gpu-extender-ledger
+  namespace: team-sched
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: ""
+  volumeName: gpu-extender-ledger
+  resources:
+    requests:
+      storage: 1Gi

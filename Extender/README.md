@@ -3,7 +3,7 @@
 - 담당: **이도원**
 - 질문·접속 문제: 최준원 (인프라) / 약속(Contracts) 변경은 관련 담당자 합의
 - 작업 위치: 클러스터 네임스페이스 `team-sched`, 이 폴더(`Extender/`), 개발은 노트북의 k3d(`dev/k3d/`)
-- 상세 설계는 「스케줄러 extender 설계서」(프로젝트 문서)에 있음. 이 문서는 **무엇을, 어떤 순서로, 어디까지** 할지 정한 지시서다.
+- 상세 동작은 [스케줄러 extender 설계서](../docs/extender-design.md)에 있다. 이 문서는 **무엇을, 어떤 순서로, 어디까지** 할지 정한 지시서다. 실행 인자·프로파일 형식·스케줄러 이름은 [Contracts](../Contracts/README.md)가 기준이다.
 
 ---
 
@@ -14,7 +14,7 @@
 
 | 동사 | 하는 일 |
 |---|---|
-| Filter | 프로파일 표로 VRAM을 계산해 **들어가지 않는 GPU를 뺀다** |
+| Filter | VRAM 적합성을 검사하고, P2는 성능 계산에 필요한 값의 가용성도 검사한다 |
 | Prioritize | 남은 GPU 중 SLO를 가장 덜 어기고 처리량 손실이 적은 곳에 **점수**를 준다 |
 | Bind | 파드를 실제로 **배치하고 장부에 기록**한다(동시에 여러 파드가 와도 VRAM을 두 번 배정하지 않게) |
 
@@ -85,12 +85,34 @@
 - extender 설정은 한 스케줄러의 모든 프로필에 공통 적용됨. 그래서 스케줄러를 3개 따로 띄운다.
 - 세 스케줄러 모두 `leaderElection.leaderElect: false`.
 - VRAM은 NVML 실측이 아니라 **프로파일 예측값**으로 장부를 센다(판단을 결정적으로 하기 위해).
-- 프로파일 표에 없는 동거 구성을 조회하면 "같은 GPU·같은 파드 수에서 가장 나쁜 값"을 쓰고 횟수를 지표로 남길 것. 강윤원에게 알려 표를 채우게 할 것.
+- 프로파일 표에 없는 동거 구성은 같은 대상 모델·GPU·동거자 수의 유효한 행에서 가장 나쁜 성능값을 쓰고 조회 횟수를 지표로 남긴다. 대체값까지 없으면 P2 후보를 제외한다. P1은 성능값을 요구하지 않는다. 누락은 프로파일러 담당과 공유해 표를 보완한다.
+- 실험 회차 전환은 `exp`를 비우고 활성 장부 점유도 없는 상태에서 진행한다. 불확실한 종료의 점유가 남았다면 [복구 안내](docs/RECOVERY.md)의 확인·해제 절차를 따른다.
 
 ---
 
 ## 6. 완료 판정
+아래는 최종 목표의 체크리스트다. 로컬 더미 파드 검증과 실제 GPU에서의 목표 달성을 구분하며, 현재 확인한 범위는 [검증 기록](docs/VALIDATION.md)을 따른다.
+
 - [ ] Filter: 파드를 한꺼번에 띄워도 VRAM 때문에 죽는 파드 0건
 - [ ] 장부: extender 재시작 후 실제 배치와 일치
 - [ ] Prioritize: 사전식 비교 순서(SLO 위반 수 → 처리량 손실 → VRAM 사용률)가 테스트로 보장됨
 - [ ] 스케줄러 이름 5개로 실험 파드 배치 가능
+## 7. Go 구현 실행과 테스트
+
+- [로컬 검증 기록](docs/VALIDATION.md)
+- [비교용 스케줄러·P1·P2 배포 안내](deploy/README.md)
+- [영속 장부 실행·복구 검증](docs/RECOVERY.md)
+
+`Extender/`에서 Go 1.26 이상으로 실행한다.
+
+```powershell
+go test ./...
+go run . -init-ledger -ledger ledger.db -ledger-id YOUR_INSTALLATION_ID
+go run . -ledger ledger.db -ledger-id YOUR_INSTALLATION_ID -kubeconfig PATH_TO_KUBECONFIG -profile ../Contracts/sample_profile.json
+```
+
+자동 테스트는 샘플 프로파일·SQLite 파일·인메모리 informer 저장소·모의 API를 사용하며, 실제 client-go HTTP 경로와 비정상 종료 검증도 포함한다. 서버 실행 시에는 노드 조회, 실험 네임스페이스의 파드 조회 및 바인딩 권한이 필요하다. 기본 감시 네임스페이스는 `exp`이며 `-namespace`로 바꿀 수 있다. 클러스터 내에서는 ServiceAccount를 사용하고 프로파일 ConfigMap을 파일로 마운트한다. 프로파일 갱신 조건은 [설계서 3.2절](../docs/extender-design.md#32-프로파일-저장소)을 따른다.
+
+Bind 직전 재검사와 SQLite 영속 예약, 초기 복구, 스케줄러 재시도 시 예약 재사용, 운영자 보류·수동 해제를 구현했다. 2초 게이트가 만료돼도 영속 예약을 유지한다. 적용 근거는 [이슈 #1](https://github.com/StaticDoDoubleG/6E-Extender/issues/1)과 설계서 3.4절이며, VM의 새 구현 재검증은 [복구 안내](docs/RECOVERY.md)를 따른다.
+
+비교용 스케줄러 A의 B1·B2·B3 프로필은 `deploy/scheduler-baselines.yaml`에 있다. P1·P2와 함께 이름 5개를 제공하며, 회차별 실험 파드는 하나의 구성만 실행한다.

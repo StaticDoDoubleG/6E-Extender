@@ -1,0 +1,70 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scheduler-p2
+  namespace: team-sched
+data:
+  scheduler.yaml: |
+    apiVersion: kubescheduler.config.k8s.io/v1
+    kind: KubeSchedulerConfiguration
+    leaderElection:
+      leaderElect: false
+    profiles:
+      - schedulerName: sched-p2
+        plugins:
+          score:
+            disabled:
+              - name: "*"
+    extenders:
+      - urlPrefix: http://gpu-extender.team-sched.svc:8080/p2
+        filterVerb: filter
+        prioritizeVerb: prioritize
+        weight: 1
+        bindVerb: bind
+        nodeCacheCapable: true
+        httpTimeout: 5s
+        ignorable: false
+        managedResources:
+          - name: nvidia.com/gpu
+            ignoredByScheduler: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scheduler-p2
+  namespace: team-sched
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: scheduler-p2
+  template:
+    metadata:
+      labels:
+        app: scheduler-p2
+    spec:
+      serviceAccountName: exp-scheduler
+      containers:
+        - name: scheduler
+          image: registry.k8s.io/kube-scheduler:v1.36.5
+          command: ["/usr/local/bin/kube-scheduler"]
+          args:
+            - --config=/etc/scheduler/scheduler.yaml
+            - --bind-address=127.0.0.1
+            - --secure-port=10259
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: configuration
+              mountPath: /etc/scheduler
+              readOnly: true
+      volumes:
+        - name: configuration
+          configMap:
+            name: scheduler-p2
