@@ -68,7 +68,7 @@ python k3d.py down      # 클러스터 삭제
 ## 6. 한계
 - 제품 라벨 문자열(`gpus.json`의 `product`)은 실제 GFD 값으로 확인이 필요함.
 - 2026-11-10 Windows Docker Desktop에서 새 클러스터 생성부터 자원 등록·실제 파드 배치·삭제까지 실행했다. GPU allocatable의 비동기 반영을 기다린 뒤 준비 완료를 보고한다.
-- P1 8개 제출·재시작 복구와 P2 3개 후보 점수·배치 결과는 [검증 기록](../../Extender/VALIDATION.md#k3d-3개-가짜-gpu-노드-검증-2026-11-10)을 확인한다. 실제 GPU·device plugin·CUDA 성능은 검증하지 않는다.
+- P1 8개 제출·재시작 복구와 P2 3개 후보 점수·배치 결과는 [검증 기록](../../Extender/docs/VALIDATION.md#k3d-3개-가짜-gpu-노드-검증-2026-11-10)을 확인한다. 실제 GPU·device plugin·CUDA 성능은 검증하지 않는다.
 
 ## 7. 레퍼런스
 - [k3d 설정 파일](https://k3d.io/stable/usage/configfile), [k3d 문서](https://k3d.io/stable/)
