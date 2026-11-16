@@ -1,0 +1,82 @@
+"""Build one S1 or S2 round without contacting Kubernetes."""
+from collections import defaultdict
+import random
+
+from core import CONFIGS, MODELS, positive_number, request_rates, validate_seeds
+from pod_template import load_pod_template
+from storage import file_hash, read_json
+
+
+def profile_capacity(rows, gpus):
+    groups = defaultdict(dict)
+    if not isinstance(rows, list):
+        raise ValueError("Expected an array of profile rows")
+    for row in rows:
+        if row["gpu"] not in gpus or row["ctx"] != 4096:
+            continue
+        model, peers = row["model"], row["corunners"]
+        if model not in MODELS or not isinstance(peers, list) or len(peers) > 3 or any(p not in MODELS for p in peers):
+            raise ValueError("Invalid profile model or corunners")
+        group = tuple(sorted([model, *peers]))
+        speeds = groups[row["gpu"], group]
+        if model in speeds:
+            raise ValueError(f"Duplicate profile row for {model} in {group}")
+        speeds[model] = positive_number(row.get("tok_per_s"), f"{row['gpu']} {group} {model} tok_per_s")
+    peaks = {}
+    for gpu in gpus:
+        for model in MODELS:
+            if (gpu, (model,)) not in groups:
+                raise ValueError(f"Missing solo profile: {gpu} {model} ctx=4096")
+        for (device, group), speeds in groups.items():
+            if device == gpu:
+                if set(group) != set(speeds):
+                    raise ValueError(f"Incomplete corunner measurements: {gpu} {group}")
+                peaks[gpu] = max(peaks.get(gpu, 0), sum(speeds[m] for m in group))
+    return peaks, {m: groups["rtx3070", (m,)][m] for m in MODELS}
+
+
+def plan_round(cluster, path, *, config_override=None, seed_override=None):
+    settings = read_json(path)
+    if config_override is not None:
+        settings['config'] = config_override
+    if seed_override is not None:
+        settings['seed'] = seed_override
+    config, scenario, seed = settings["config"], settings["scenario"], settings["seed"]
+    validate_seeds([seed])
+    if cluster.backend != "real_gpu" or config not in CONFIGS or scenario not in ("S1", "S2"):
+        raise ValueError("Expected real_gpu, a known configuration and S1 or S2")
+    scheduler = f"sched-{config}"
+    if cluster.scheduler_name and cluster.scheduler_name != scheduler:
+        raise ValueError("Run config scheduler conflicts with round config")
+    gpus = settings["gpus"]
+    if not isinstance(gpus, list) or "rtx3070" not in gpus or not all(isinstance(g, str) and g for g in gpus) or len(set(gpus)) != len(gpus):
+        raise ValueError("Expected distinct profile GPU names including reference GPU rtx3070")
+    profile = (path.parent / settings["profile"]).resolve()
+    peaks, solo = profile_capacity(read_json(profile), gpus)
+    warmup = positive_number(settings["warmup_s"], "warmup_s", allow_zero=True)
+    measure = positive_number(settings["measure_s"], "measure_s", allow_zero=scenario == "S1")
+    pods = []
+    if not isinstance(settings["models"], dict):
+        raise ValueError("models must map model names to counts and templates")
+    for model, spec in settings["models"].items():
+        count = spec["count"]
+        if model not in MODELS or type(count) is not int or count < 1:
+            raise ValueError(f"Invalid model/count: {model}")
+        template = (path.parent / spec["template"]).resolve()
+        load_pod_template(template, cluster.experiment_namespace, "preview", scheduler)
+        for index in range(1, count + 1):
+            pods.append(dict(name=f"{model}-{index}", model=model, ctx=4096, template=str(template)))
+    if not pods:
+        raise ValueError("Round requires at least one Pod")
+    rng = random.Random(f"pod-order:{seed}")
+    pods.sort(key=lambda p: p["name"])
+    rng.shuffle(pods)
+    rho = settings["rho"]
+    if scenario == "S1" and rho is not None:
+        raise ValueError("S1 requires null rho")
+    rates = request_rates(pods, solo, sum(peaks.values()), rho) if scenario == "S2" else {}
+    return dict(execution="plan-only", **{**cluster.public_settings(), "scheduler_name": scheduler},
+                config=config, scenario=scenario, seed=seed, rho=rho, warmup_s=warmup,
+                measure_s=measure, profile=str(profile), profile_sha256=file_hash(profile),
+                gpu_capacity_tok_s=peaks, capacity_tok_s=sum(peaks.values()), pods=pods,
+                requests_per_second=rates)
