@@ -1,0 +1,235 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nvml-exporter-script
+  namespace: infra
+data:
+  exporter.py: |
+    import http.server
+    import subprocess
+    import socket
+
+    NODE = socket.gethostname()
+
+    def collect():
+        lines = []
+        try:
+            out = subprocess.check_output([
+                "nvidia-smi",
+                "--query-gpu=name,utilization.gpu,utilization.memory,memory.used,memory.total,temperature.gpu,power.draw",
+                "--format=csv,noheader,nounits"
+            ], text=True).strip()
+            for idx, row in enumerate(out.splitlines()):
+                parts = [p.strip() for p in row.split(",")]
+                if len(parts) >= 5:
+                    gname, u_gpu, u_mem, m_used, m_tot = parts[:5]
+                    labels = f'node="{NODE}",gpu="{idx}",product="{gname}"'
+                    lines.append(f'nvml_gpu_utilization_ratio{{{labels}}} {float(u_gpu)/100.0}')
+                    lines.append(f'nvml_memory_used_mib{{{labels}}} {float(m_used)}')
+                    lines.append(f'nvml_memory_total_mib{{{labels}}} {float(m_tot)}')
+        except Exception:
+            pass
+        try:
+            pout = subprocess.check_output([
+                "nvidia-smi",
+                "--query-compute-apps=pid,process_name,used_gpu_memory",
+                "--format=csv,noheader,nounits"
+            ], text=True).strip()
+            for row in pout.splitlines():
+                if not row.strip():
+                    continue
+                parts = [p.strip() for p in row.split(",")]
+                if len(parts) >= 3 and parts[2].isdigit():
+                    pid, pname, pmem = parts[:3]
+                    labels = f'node="{NODE}",pid="{pid}",process="{pname}"'
+                    lines.append(f'nvml_process_vram_used_mib{{{labels}}} {float(pmem)}')
+        except Exception:
+            pass
+        return "\n".join(lines) + "\n"
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = collect().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, format, *args):
+            return
+
+    http.server.HTTPServer(("0.0.0.0", 9400), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: nvml-gpu-exporter
+  namespace: infra
+  labels:
+    app: nvml-gpu-exporter
+spec:
+  selector:
+    matchLabels:
+      app: nvml-gpu-exporter
+  template:
+    metadata:
+      labels:
+        app: nvml-gpu-exporter
+    spec:
+      runtimeClassName: nvidia
+      hostPID: true
+      hostNetwork: true
+      containers:
+      - name: exporter
+        image: python:3.12-slim
+        command: ["python3", "/app/exporter.py"]
+        env:
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: "all"
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: "utility,compute"
+        ports:
+        - containerPort: 9400
+          name: metrics
+        volumeMounts:
+        - name: script
+          mountPath: /app
+      volumes:
+      - name: script
+        configMap:
+          name: nvml-exporter-script
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: infra
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+    scrape_configs:
+    - job_name: 'gpu-nodes'
+      static_configs:
+      - targets:
+        - '10.77.50.11:9400'
+        - '10.77.50.12:9400'
+        - '10.77.50.13:9400'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: infra
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: gpu-3070
+      containers:
+      - name: prometheus
+        image: prom/prometheus:v2.54.1
+        args:
+        - "--config.file=/etc/prometheus/prometheus.yml"
+        - "--storage.tsdb.retention.time=15d"
+        ports:
+        - containerPort: 9090
+        volumeMounts:
+        - name: config
+          mountPath: /etc/prometheus
+      volumes:
+      - name: config
+        configMap:
+          name: prometheus-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: infra
+spec:
+  selector:
+    app: prometheus
+  ports:
+  - port: 9090
+    targetPort: 9090
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  namespace: infra
+data:
+  prometheus.yaml: |
+    apiVersion: 1
+    datasources:
+    - name: Prometheus
+      type: prometheus
+      access: proxy
+      url: http://prometheus.infra.svc.cluster.local:9090
+      isDefault: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: infra
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: gpu-3070
+      containers:
+      - name: grafana
+        image: grafana/grafana:11.2.0
+        env:
+        - name: GF_SECURITY_ADMIN_USER
+          valueFrom:
+            secretKeyRef:
+              name: grafana-admin
+              key: admin-user
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: grafana-admin
+              key: admin-password
+        - name: GF_AUTH_ANONYMOUS_ENABLED
+          value: "false"
+        - name: GF_USERS_ALLOW_SIGN_UP
+          value: "false"
+        ports:
+        - containerPort: 3000
+        volumeMounts:
+        - name: datasources
+          mountPath: /etc/grafana/provisioning/datasources
+      volumes:
+      - name: datasources
+        configMap:
+          name: grafana-datasources
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: infra
+spec:
+  type: LoadBalancer
+  selector:
+    app: grafana
+  ports:
+  - port: 3000
+    targetPort: 3000

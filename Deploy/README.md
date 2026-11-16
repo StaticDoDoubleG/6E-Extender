@@ -67,3 +67,34 @@ Deploy/
 
 ---
 
+
+## 4. 구성 현황 (클러스터 적용본)
+
+
+| 경로 | 파일 | 설명 |
+|---|---|---|
+| `namespaces/` | `namespaces.yaml` | `team-serving`, `team-sched`, `team-eval`, `exp` (PSA `enforce=baseline`, `warn=restricted`) 및 `infra` 네임스페이스 |
+| `rbac/` | `team-rbac.yaml` | 팀원별 ServiceAccount(`member-serving`, `member-sched`, `member-eval`), 본인 `team-*` 및 `exp` `edit` RoleBinding, `node-reader` ClusterRoleBinding |
+| `rbac/` | `scheduler-rbac.yaml` | 보조 스케줄러 전용 ServiceAccount(`team-sched/exp-scheduler`) 및 `system:kube-scheduler`, `system:volume-scheduler`, `extension-apiserver-authentication-reader` 바인딩 |
+| `network/` | `block-lan-netpol.yaml` | 4개 작업 네임스페이스(`team-*`, `exp`)에서 학내 LAN(`<LAN_CIDR>`) 및 VPN 피어 대역(`10.62.45.0/24`) Egress 차단 NetworkPolicy |
+| `network/` | `nftables-gateway.conf` | 게이트웨이 VM (`fdda-gw`, VM 220)의 `/etc/nftables.conf` 킬스위치 및 VPN 인바운드 포트 제한 설정 |
+| `device-plugin/` | `values-b1-uniform.yaml` | **B1 (기본)**: 전 노드 균등 Time-Slicing (`replicas: 4`, `renameByDefault: false`, GFD 활성화) |
+| `device-plugin/` | `values-b2-proportional.yaml` | **B2 (VRAM 비례)**: 노드별 차등 Time-Slicing (`gpu-3070=4`, `gpu-3050=3`, `node3(1050 Ti)=2`) |
+| `monitoring/` | `monitoring-stack.yaml` | `infra` 네임스페이스 내 `nvml-gpu-exporter` DaemonSet(`:9400`), `prometheus` (`:9090`), `grafana` (`LoadBalancer` `10.77.50.11:3000`) |
+| `scripts/` | `generate-kubeconfigs.sh` | 팀원 3인용 1년(`8760h`) 만료 `kubeconfig-*.yaml` 발급 스크립트 |
+| `scripts/` | `switch-timeslicing-mode.sh` | B1(`4/4/4`) ↔ B2(`4/3/2`) Time-Slicing 설정 즉시 전환 스크립트 |
+| `scripts/` | `patch-b3-vram.sh` | **B3**: 노드 Status에 `vram-mib` (`7936`, `5888`, `3840`: gpu.memory − 256) 확장 자원 패치/제거 스크립트 |
+
+### 클러스터 주요 엔드포인트 및 메트릭 요약
+
+- **k3s API Server**: `https://10.77.50.11:6443`
+- **Grafana**: `http://10.77.50.11:3000` (기본 홈 대시보드: `FDDA k3s 3-Node GPU Cluster Overview`)
+- **Prometheus (클러스터 내부 DNS)**: `http://prometheus.infra.svc.cluster.local:9090`
+- **노드별 NVML Exporter**: `http://10.77.50.11:9400/metrics`, `http://10.77.50.12:9400/metrics`, `http://10.77.50.13:9400/metrics`
+  - 노출 메트릭:
+    - `nvml_gpu_utilization_ratio{node, gpu, product}`
+    - `nvml_memory_used_mib{node, gpu, product}`
+    - `nvml_memory_total_mib{node, gpu, product}`
+    - `nvml_process_vram_used_mib{node, pid, process}`
+
+- 노드 3: 현재 GTX 1660 SUPER(`gpu-1660s`), **GTX 1050 Ti로 교체 예정**. 교체 후 B2·B3 값은 1050 Ti 기준이다.

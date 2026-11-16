@@ -1,0 +1,62 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gpu-extender
+  namespace: team-sched
+---
+# 1. 클러스터 범위: nodes (get, list, watch) — Extender/deploy/extender.yaml과 동일한 ClusterRole 이름 사용
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: gpu-extender-node-reader
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: gpu-extender-node-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: gpu-extender-node-reader
+subjects:
+- kind: ServiceAccount
+  name: gpu-extender
+  namespace: team-sched
+---
+# 2. exp 네임스페이스 범위: pods (get, list, watch), pods/binding & bindings (create), pods/status (patch, update), events (create, patch, update)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gpu-extender-exp-role
+  namespace: exp
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["pods/binding", "bindings"]
+  verbs: ["create"]
+- apiGroups: [""]
+  resources: ["pods/status"]
+  verbs: ["patch", "update"]
+- apiGroups: ["", "events.k8s.io"]
+  resources: ["events"]
+  verbs: ["create", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gpu-extender-exp-binding
+  namespace: exp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gpu-extender-exp-role
+subjects:
+- kind: ServiceAccount
+  name: gpu-extender
+  namespace: team-sched
