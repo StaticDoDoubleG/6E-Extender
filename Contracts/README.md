@@ -17,7 +17,7 @@
 - 제공: 강윤원 → 사용: 이도원, 조보연
 - 모든 llama.cpp 파드는 아래 인자로 실행할 것.
 ```
-llama-server -m <모델> -c <컨텍스트 길이> -np 4 -ngl all --fit off -fa on -ub 512 --metrics
+llama-server -m <모델> -c <컨텍스트 길이> -np 4 -ngl all --fit off -fa on -ub 512 --metrics --cache-ram 0
 ```
 - 스케줄러는 인자에서 `-m`(모델)과 `-c`(컨텍스트, 없으면 4096)를 읽음. **인자 순서나 형식을 바꾸면 스케줄러가 못 읽는다.**
 - 파드 자원은 고정: CPU 요청 500m, 메모리 요청 1Gi·한도 2Gi, `nvidia.com/gpu: 1`

@@ -83,7 +83,7 @@ kubectl delete pod <파드>               # 지우기
 - **명세서에서 정한 고정 인자다.**
 
 ```
-llama-server -m <모델> -c <컨텍스트> -np 4 -ngl all --fit off -fa on -ub 512 --metrics
+llama-server -m <모델> -c <컨텍스트> -np 4 -ngl all --fit off -fa on -ub 512 --metrics --cache-ram 0
 ```
 
 | 인자 | 뜻 | 왜 고정하죠? |
