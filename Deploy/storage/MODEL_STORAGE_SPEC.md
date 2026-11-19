@@ -14,7 +14,7 @@
 - **기반 호스트 경로**: 각 노드의 `/var/lib/fdda-models` (소유권 `65532:65532`, 권한 `0777`)
 - **특징**:
   1. `exp`, `team-serving`, `team-eval` 어디서나 동일한 PVC 이름(`model-store`)으로 즉시 마운트 가능합니다.
-  2. 특정 노드에 귀속(`nodeAffinity`)되지 않으므로, 스케줄러/Extender가 `gpu-3070`(`.11`), `gpu-3050`(`.12`), `gpu-1660s`(`.13`) 중 어느 노드에 파드를 배치하든 마운트됩니다.
+  2. 특정 노드에 귀속(`nodeAffinity`)되지 않으므로, 스케줄러/Extender가 `gpu-3070`(`.11`), `gpu-3050`(`.12`), `gpu-1050ti`(`.13`) 중 어느 노드에 파드를 배치하든 마운트됩니다.
 
 | 항목 | 확정값 |
 |---|---|
@@ -54,7 +54,7 @@ spec:
       claimName: model-store
 ```
 
-> **참고**: `model-store`는 각 노드의 로컬 디스크(`/var/lib/fdda-models`)를 가리키므로, 3개 노드에서 모두 동일한 모델을 쓰려면 초기화 Job/DaemonSet에서 `nodeSelector`(`gpu-3070`, `gpu-3050`, `gpu-1660s`)로 각 노드의 `/models`에 모델 파일을 다운로드해 두면 됩니다.
+> **참고**: `model-store`는 각 노드의 로컬 디스크(`/var/lib/fdda-models`)를 가리키므로, 3개 노드에서 모두 동일한 모델을 쓰려면 초기화 Job/DaemonSet에서 `nodeSelector`(`gpu-3070`, `gpu-3050`, `gpu-1050ti`)로 각 노드의 `/models`에 모델 파일을 다운로드해 두면 됩니다.
 
 ---
 
@@ -81,7 +81,7 @@ spec:
 |---|---|---|---|---|
 | `nvml_gpu_utilization_ratio` | Gauge | `0.0` ~ `1.0` | `node`, `gpu`, `product` | GPU 코어 사용률 비율 (백분율 환산 시 `* 100`) |
 | `nvml_memory_used_mib` | Gauge | `MiB` | `node`, `gpu`, `product` | 노드 GPU의 현재 전체 사용 중인 VRAM 용량 |
-| `nvml_memory_total_mib` | Gauge | `MiB` | `node`, `gpu`, `product` | 노드 GPU의 총 물리 VRAM 용량 (`8192.0` 또는 `6144.0`) |
+| `nvml_memory_total_mib` | Gauge | `MiB` | `node`, `gpu`, `product` | 노드 GPU의 총 물리 VRAM 용량 (`8192.0` / `6144.0` / `4096.0`) |
 | `nvml_process_vram_used_mib` | Gauge | `MiB` | `node`, `pid`, `process` | GPU 위에서 실행 중인 개별 컴퓨트 프로세스별 VRAM 점유량 |
 
 ### 2.3 노드별 라벨 값 대조표
@@ -89,4 +89,4 @@ spec:
 |---|---|---|---|---|
 | `gpu-3070` | `10.77.50.11` | `NVIDIA GeForce RTX 3070` | `NVIDIA-GeForce-RTX-3070-SHARED` | `8192` |
 | `gpu-3050` | `10.77.50.12` | `NVIDIA GeForce RTX 3050` | `NVIDIA-GeForce-RTX-3050-SHARED` | `6144` |
-| `gpu-1660s` | `10.77.50.13` | `NVIDIA GeForce GTX 1660 SUPER` | `NVIDIA-GeForce-GTX-1660-SUPER-SHARED` | `6144` |
+| `gpu-1050ti` | `10.77.50.13` | `NVIDIA GeForce GTX 1050 Ti` | `NVIDIA-GeForce-GTX-1050-Ti-SHARED` | `4096` |

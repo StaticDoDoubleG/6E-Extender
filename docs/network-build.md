@@ -27,7 +27,7 @@
    │  VM 200 k3s-gw ── LAN 다리(터널 전송만)     │
    │        │ k3snet 다리                       │
  ══╪═══ SDN VXLAN VNet k3snet (K3S_NET), 호스트는 이 대역에 IP 없음 ══╪══
-   │  VM 201 gpu-3070   VM 202 gpu-3050         │  VM 203 gpu-1660s
+   │  VM 201 gpu-3070   VM 202 gpu-3050         │  VM 203 gpu-1050ti
    │                                            │  (1660 Super 패스스루, 1050 Ti 교체 전까지)
 ```
 
@@ -401,7 +401,7 @@ gx 201 'ip -br addr; ping -c2 <GW_K3S_IP>; curl -s -m5 https://ifconfig.me; echo
 
 마지막 출력이 VPN 서버의 공인 IP여야 한다. 안 되면 웹 콘솔에서 netplan을 고친다.
 
-### 8.2 VM 203 `gpu-1660s` (노드 B, GTX 1660 Super 패스스루)
+### 8.2 VM 203 `gpu-1050ti` (노드 B, GTX 1660 Super 패스스루)
 
 1050 Ti가 붙기 전까지 이 VM에는 GTX 1660 Super를 패스스루한다. 패스스루와 IOMMU는 「선행 구축」 1장을 노드 B에서 1660 Super의 장치 ID로 실행한다(재부팅이 필요하므로 `[정지]`). 1660 Super가 자기 Audio(그리고 있으면 USB) 장치와만 같은 IOMMU 그룹에 있어야 한다.
 
@@ -409,7 +409,7 @@ gx 201 'ip -br addr; ping -c2 <GW_K3S_IP>; curl -s -m5 https://ifconfig.me; echo
 
 ```bash
 cd /var/lib/vz/template && wget -N https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
-qm create 203 --name gpu-1660s --ostype l26 --machine q35 --bios ovmf \
+qm create 203 --name gpu-1050ti --ostype l26 --machine q35 --bios ovmf \
   --efidisk0 local-lvm:1,efitype=4m,pre-enrolled-keys=0 \
   --cpu host --cores 4 --memory 8192 --balloon 0 \
   --scsihw virtio-scsi-single --serial0 socket --vga std --agent enabled=1 \
@@ -426,7 +426,7 @@ gx 203 'hostname; ping -c2 <GW_K3S_IP>; ping -c2 <IP_3070>; curl -s -m5 https://
 
 - 첫 부팅의 패키지 설치(게스트 에이전트)는 게이트웨이 터널을 통한다. 그래서 게이트웨이(6장)가 먼저 끝나 있어야 한다.
 - `ping <IP_3070>`이 노드 간 VXLAN 연결 확인이다.
-- 호스트 이름은 cloud-init이 VM 이름(`gpu-1660s`)으로 정한다. 게스트 설정(드라이버, Toolkit, 모델)은 「선행 구축」 3장을 따른다.
+- 호스트 이름은 cloud-init이 VM 이름(`gpu-1050ti`)으로 정한다. 게스트 설정(드라이버, Toolkit, 모델)은 「선행 구축」 3장을 따른다.
 
 ### 8.3 k3s 재설치
 
@@ -437,7 +437,7 @@ gx 203 'hostname; ping -c2 <GW_K3S_IP>; ping -c2 <IP_3070>; curl -s -m5 https://
 gx 201 'curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=<K3S_VERSION> INSTALL_K3S_EXEC="server --node-ip <IP_3070> --default-runtime nvidia --disable traefik --write-kubeconfig-mode 600" sh -'
 gx 201 'cat /var/lib/rancher/k3s/server/node-token > /root/k3s-token; chmod 600 /root/k3s-token'
 
-# gpu-3050, gpu-1660s (agent). 토큰은 출력하지 않고 셸 변수로 넘긴다(노드 A에서).
+# gpu-3050, gpu-1050ti (agent). 토큰은 출력하지 않고 셸 변수로 넘긴다(노드 A에서).
 TOKEN=$(qm guest exec 201 -- cat /root/k3s-token | jq -r '."out-data"' | tr -d '\n')
 gx 202 "curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=<K3S_VERSION> K3S_URL=https://<IP_3070>:6443 K3S_TOKEN=$TOKEN INSTALL_K3S_EXEC=\"agent --node-ip <IP_3050> --default-runtime nvidia\" sh -"
 ssh <NODE_B> "qm guest exec 203 --timeout 600 -- bash -lc 'curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=<K3S_VERSION> K3S_URL=https://<IP_3070>:6443 K3S_TOKEN=$TOKEN INSTALL_K3S_EXEC=\"agent --node-ip <IP_NODE3> --default-runtime nvidia\" sh -'"
@@ -466,7 +466,7 @@ unset TOKEN
 | 10 | 팀원 피어 | `nc -zw3` 로 `<IP_3070>` 22·10250, `<IP_3050>` 6443, `<GW_K3S_IP>` 22 | 모두 실패 |
 | 11 | 관리자 피어 | `ssh <사용자>@<IP_3050>`, `ssh admin@<GW_K3S_IP>`, 관리자 kubeconfig로 `kubectl get nodes` | 성공 |
 | 12 | 관리자 kubeconfig | `kubectl get nodes -o wide` | 3노드 Ready, INTERNAL-IP가 `K3S_NET` |
-| 13 | 관리자 kubeconfig | `kubectl get nodes -L nvidia.com/gpu.product,nvidia.com/gpu.memory` 와 allocatable | 노드마다 `nvidia.com/gpu` 4, `gpu-1660s`는 GTX 1660 SUPER |
+| 13 | 관리자 kubeconfig | `kubectl get nodes -L nvidia.com/gpu.product,nvidia.com/gpu.memory` 와 allocatable | 노드마다 `nvidia.com/gpu` 4, `gpu-1050ti`는 GTX 1050 Ti(`NVIDIA-GeForce-GTX-1050-Ti-SHARED`, 4096) |
 | 14 | 게이트웨이 | 재부팅 후 2·9·11 재시험 | nftables, wg-exit, dnsmasq 유지 |
 | 15 | 노드 A | 재부팅 후 VM 200이 먼저 뜨고 2·9 재시험 | 성공 |
 

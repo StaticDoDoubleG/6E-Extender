@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Switch cluster GPU sharing mode between B1 (uniform replicas=4) and B2 (VRAM-proportional 4/3/2)
 # Usage: ./switch-timeslicing-mode.sh b1|b2
-# 노드 3 이름이 바뀌면 NODE3 환경변수로 넘긴다: NODE3=gpu-1050ti ./switch-timeslicing-mode.sh b2
+# 노드 3 이름이 바뀌면 NODE3 환경변수로 넘긴다: NODE3=<노드 이름> ./switch-timeslicing-mode.sh b2
 # 실험 파드가 남아 있으면 전환 중 배치가 꼬이므로 exp가 비어 있을 때만 실행한다.
 set -euo pipefail
 
 MODE="${1:-}"
-NODE3="${NODE3:-gpu-1660s}"
+NODE3="${NODE3:-gpu-1050ti}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NODES=(gpu-3070 gpu-3050 "$NODE3")
 

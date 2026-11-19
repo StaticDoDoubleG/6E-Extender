@@ -97,4 +97,4 @@ Deploy/
     - `nvml_memory_total_mib{node, gpu, product}`
     - `nvml_process_vram_used_mib{node, pid, process}`
 
-- 노드 3: 현재 GTX 1660 SUPER(`gpu-1660s`), **GTX 1050 Ti로 교체 예정**. 교체 후 B2·B3 값은 1050 Ti 기준이다.
+- 노드 3: GTX 1050 Ti(4 GiB). 노드·호스트 이름은 `gpu-1050ti`. 스크립트는 `NODE3` 환경변수로 이름을 바꿀 수 있다.

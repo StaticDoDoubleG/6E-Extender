@@ -4,12 +4,12 @@
 # Usage:
 #   ./patch-b3-vram.sh apply  [RESOURCE_KEY]   # default RESOURCE_KEY: vram-mib
 #   ./patch-b3-vram.sh remove [RESOURCE_KEY]
-# 노드 3 이름이 바뀌면 NODE3 환경변수로 넘긴다: NODE3=gpu-1050ti ./patch-b3-vram.sh apply
+# 노드 3 이름이 바뀌면 NODE3 환경변수로 넘긴다: NODE3=<노드 이름> ./patch-b3-vram.sh apply
 set -euo pipefail
 
 ACTION="${1:-}"
 RES_KEY="${2:-vram-mib}"
-NODE3="${NODE3:-gpu-1660s}"
+NODE3="${NODE3:-gpu-1050ti}"
 MARGIN_MIB=256
 # JSON Pointer escaping: '~' -> '~0', '/' -> '~1'
 ESCAPED_KEY="${RES_KEY//\~/~0}"
