@@ -9,6 +9,8 @@ MODE="${1:-}"
 NODE3="${NODE3:-gpu-1050ti}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NODES=(gpu-3070 gpu-3050 "$NODE3")
+NS="nvidia-device-plugin"        # helm release nvdp 설치 네임스페이스
+CHART_VERSION="0.20.1"          # 클러스터 설치본과 같은 버전으로 고정
 
 case "$MODE" in
   b1) VALUES="values-b1-uniform.yaml";      EXPECT=(4 4 4) ;;
@@ -34,8 +36,9 @@ else
   kubectl label node "$NODE3" nvidia.com/device-plugin.config=node3-2 --overwrite
 fi
 
-helm upgrade -i nvdp nvdp/nvidia-device-plugin -n kube-system -f "$SCRIPT_DIR/../device-plugin/$VALUES"
-kubectl -n kube-system rollout status ds/nvdp-nvidia-device-plugin --timeout=120s
+helm repo list 2>/dev/null | grep -q "^nvdp" || helm repo add nvdp https://nvidia.github.io/k8s-device-plugin >/dev/null
+helm upgrade -i nvdp nvdp/nvidia-device-plugin -n "$NS" --version "$CHART_VERSION" -f "$SCRIPT_DIR/../device-plugin/$VALUES"
+kubectl -n "$NS" rollout status ds/nvdp-nvidia-device-plugin --timeout=120s
 
 # 플러그인이 새 replicas를 kubelet에 다시 등록할 때까지 기다리며 확인 (최대 60초)
 for _ in $(seq 1 12); do

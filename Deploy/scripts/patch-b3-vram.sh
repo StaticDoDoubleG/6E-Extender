@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Patch or remove B3 extended resource (vram-mib) on GPU nodes
+# 키: 접두사 없는 vram-mib는 파드 requests에서 거부된다(2026-11-19 실측). 도메인 붙은 키를 인자로 넘길 것.
 # 값은 gpu.memory - 256 MiB (docs/extender-design.md 1장), 키는 Contracts의 vram-mib
 # Usage:
 #   ./patch-b3-vram.sh apply  [RESOURCE_KEY]   # default RESOURCE_KEY: vram-mib
@@ -35,11 +36,17 @@ for node in "${!NODE_MEM[@]}"; do
       {\"op\": \"add\", \"path\": \"/status/capacity/$ESCAPED_KEY\", \"value\": \"$vram\"}
     ]"
   else
-    if kubectl get node "$node" -o json | grep -q "\"$RES_KEY\""; then
+    # kubelet은 capacity에서 지운 키를 allocatable에서 자동으로 지우지 않으므로 둘 다 지운다(2026-11-19 실측)
+    ops=()
+    for field in capacity allocatable; do
+      val=$(kubectl get node "$node" -o go-template="{{index .status.$field \"$RES_KEY\"}}")
+      if [[ -n "$val" && "$val" != "<no value>" ]]; then
+        ops+=("{\"op\": \"remove\", \"path\": \"/status/$field/$ESCAPED_KEY\"}")
+      fi
+    done
+    if (( ${#ops[@]} )); then
       echo "Removing $RES_KEY from $node ..."
-      kubectl patch node "$node" --subresource=status --type=json -p "[
-        {\"op\": \"remove\", \"path\": \"/status/capacity/$ESCAPED_KEY\"}
-      ]"
+      kubectl patch node "$node" --subresource=status --type=json -p "[$(IFS=,; echo "${ops[*]}")]"
     else
       echo "$node: $RES_KEY not present, skip"
     fi
@@ -47,5 +54,5 @@ for node in "${!NODE_MEM[@]}"; do
 done
 
 # kubelet이 capacity를 allocatable로 반영할 때까지 잠시 걸릴 수 있다
-sleep 3
+sleep 15
 kubectl get nodes -o custom-columns="NAME:.metadata.name,GPU:.status.allocatable.nvidia\.com/gpu,VRAM_EXT:.status.allocatable.${RES_KEY//./\\.}"
