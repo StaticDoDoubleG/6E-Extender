@@ -98,7 +98,7 @@ llama-server -m <모델> -c <컨텍스트> -np 4 -ngl all --fit off -fa on -ub 5
 
 ### 1.7 모델 파일(GGUF)과 양자화
 - GGUF는 llama.cpp용 모델 파일 형식이고, Q4_K_M은 숫자를 4비트 근처로 줄여 용량을 줄인 방식.
-- 우리 모델은 Qwen2.5 **0.5B / 1.5B / 3B**, 전부 `Q4_K_M`입니다. 모델 파일은 각 VM의 `/opt/models`에 있음.
+- 우리 모델은 Qwen2.5 **0.5B / 1.5B / 3B**, 전부 `Q4_K_M`입니다. 모델 파일은 공용 PVC `model-store`(파드 안 `/models`)에 있음. 파일·해시와 확인 방법은 [`Deploy/storage/MODEL_STORAGE_SPEC.md`](../Deploy/storage/MODEL_STORAGE_SPEC.md) 1.1절.
 - 모델 받는 곳: [Qwen/Qwen2.5-3B-Instruct-GGUF (Hugging Face)](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF) (0.5B, 1.5B도 같은 이름 규칙)
 
 ### 1.8 VRAM이 어떻게 정해지는가

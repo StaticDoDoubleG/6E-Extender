@@ -54,7 +54,29 @@ spec:
       claimName: model-store
 ```
 
-> **참고**: `model-store`는 각 노드의 로컬 디스크(`/var/lib/fdda-models`)를 가리키므로, 3개 노드에서 모두 동일한 모델을 쓰려면 초기화 Job/DaemonSet에서 `nodeSelector`(`gpu-3070`, `gpu-3050`, `gpu-1050ti`)로 각 노드의 `/models`에 모델 파일을 다운로드해 두면 됩니다.
+> **참고**: `model-store`는 각 노드의 로컬 디스크(`/var/lib/fdda-models`)를 가리킵니다. 노드마다 같은 파일이 따로 있어야 하므로 아래 1.1의 공급·확인 절차를 따릅니다.
+
+#### 1.1 모델 파일 공급과 해시 확인
+- **담당: 인프라(최준원).** 세 노드의 `model-store`에 아래 파일을 채우고 sha256을 확인한다. 팀원은 읽기만 하며, 파일을 추가·교체하지 않는다.
+- **확정 파일** (마운트 경로 `/models` 기준, 소유 `65532:65532`):
+
+| 파일 | 크기(B) | sha256 |
+|---|---|---|
+| `qwen2.5-0.5b-instruct-q4_k_m.gguf` | 491400032 | `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db` |
+| `qwen2.5-1.5b-instruct-q4_k_m.gguf` | 1117320736 | `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e` |
+| `qwen2.5-3b-instruct-q4_k_m.gguf` | 2104932768 | `626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d` |
+
+- **확인 기록**: 2026-11-17 세 노드에 복사 후 sha256 일치. 2026-11-19 1050 Ti 교체 후 `gpu-3070`·`gpu-1050ti`에서 재확인, 일치.
+- **확인 방법**: 노드마다 `nodeSelector`로 고정한 busybox 파드에 `model-store`를 `readOnly: true`로 마운트한 뒤 `sha256sum /models/*.gguf`를 실행하고, 위 표와 비교한다. 확인이 끝나면 파드를 지운다.
+- 모델을 추가하거나 바꾸면 이 표를 먼저 고치고, 세 노드 모두 다시 확인한다.
+
+#### 1.2 프로파일 표와의 연결
+- 프로파일 표 `data/profiles/profile.json`은 위 1.1의 파일 3개(같은 sha256)로 실측했다. 측정 파드는 모두 `model-store`를 `/models`에 읽기 전용으로 마운트했다.
+- 모델 이름(약속 B) → 파일: `qwen2.5-0.5b` → `qwen2.5-0.5b-instruct-q4_k_m.gguf`, `qwen2.5-1.5b` → `qwen2.5-1.5b-instruct-q4_k_m.gguf`, `qwen2.5-3b` → `qwen2.5-3b-instruct-q4_k_m.gguf`
+- 같은 표의 고정 조건: 이미지 `ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda`(빌드 b12063), 드라이버 580.178.04, 약속 A 인자 + `--cache-ram 0`
+- 같은 표의 부하 조건(속도 행): 컨텍스트 4096, 파드마다 동시 요청 4개로 60초, 요청당 `n_predict` 128, 워밍업 요청 2개, 고정 프롬프트 `Explain how GPU time-slicing works in Kubernetes, step by step.`, 구성마다 5회 반복(파드는 반복 사이 유지).
+- 측정일: 3070·3050은 2026-11-18, 1050 Ti(`gpu-1050ti`)는 2026-11-19. 파일 해시는 측정 전(11-17)과 측정 사이(11-19)에 확인했고 변하지 않았다.
+- **파일·이미지·인자·부하 조건 중 하나라도 바꾸면 표를 다시 실측해야 한다.**
 
 ---
 
