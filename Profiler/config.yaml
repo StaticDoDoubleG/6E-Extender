@@ -1,0 +1,63 @@
+# 프로파일러 설정. 값 출처: Deploy/storage/MODEL_STORAGE_SPEC.md, Profiler/README.md
+kube:
+  context: ""             # 비우면 kubeconfig의 현재 context
+  kubeconfig: ""             # 비우면 기본 경로(KUBECONFIG)
+  namespace: team-serving
+  # 이미지는 다이제스트로 고정할 것: ghcr.io/ggml-org/llama.cpp@sha256:...
+  image: ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda
+  port: 8080
+  # 약속 A 인자 뒤에 붙일 인자. 예: ["--cache-ram", "0"] (호스트 RAM 프롬프트 캐시가 2Gi 한도를 넘겨 OOMKilled 됨, README 참고)
+  # 약속 A 변경이므로 팀 합의 후에만 켤 것.
+  extra_args: ["--cache-ram", "0"]   # 2026-11-18 사용자 승인으로 켬(팀 합의 대기)
+  model_claim: model-store   # 2026-11-17 현재 세 노드 모두 비어 있음 -> README "남은 결정"
+  ready_timeout_s: 600
+  access: port-forward    # port-forward | pod-ip (클러스터 내부에서 실행할 때만 pod-ip)
+
+prometheus:
+  # probe(기본, 공식 경로): team-serving의 작은 파드에서 url(Prometheus)을 직접 조회, 노트북은 kubectl exec로 받음.
+  #   Deploy/storage/MODEL_STORAGE_SPEC.md 2.1. 팀원 피어는 API(6443)만 닿으므로 이 경로만 재현 가능.
+  # prometheus: 측정 프로그램 자체를 클러스터 안에서 돌릴 때 url 직접 조회.
+  # exporter: 노드 수집기(:9400) 직접 조회. 관리자 VPN 피어에서만 닿음 -> 쓰지 않음(allow_admin_exporter: true 필요).
+  mode: probe
+  probe_pod: profiler-metrics-probe
+  probe_image: busybox:1.36
+  exporters:
+    gpu-3070:  http://10.77.50.11:9400/metrics
+    gpu-3050:  http://10.77.50.12:9400/metrics
+    gpu-1050ti: http://10.77.50.13:9400/metrics
+  url: http://prometheus.infra.svc.cluster.local:9090
+  process_metric: nvml_process_vram_used_mib            # 라벨: node, pid, process
+  node_used_metric: nvml_memory_used_mib                # 라벨: node, gpu, product
+  scrape_interval_s: 15
+
+models:   # 약속 B 모델 이름 -> 파드 안 경로 (PVC model-store를 /models에 마운트)
+  qwen2.5-0.5b: /models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+  qwen2.5-1.5b: /models/qwen2.5-1.5b-instruct-q4_k_m.gguf
+  qwen2.5-3b:   /models/qwen2.5-3b-instruct-q4_k_m.gguf
+
+gpus:
+  # profile_gpu: profile.json에 적을 이름(스키마 enum). null이면 측정은 하되 profile.json에서 뺀다.
+  - {node: gpu-3070,  profile_gpu: rtx3070,    memory_mib: 8192}
+  - {node: gpu-3050,  profile_gpu: rtx3050-6g, memory_mib: 6144}
+  # 3번 노드는 GTX 1050 Ti(4 GiB)로 교체 예정. 1660 SUPER 측정값은 out/archive-1660s/로 옮김(표에 안 들어감).
+  # 교체 후 확인: 노드 이름(바뀌면 node 수정), 라벨 nvidia.com/gpu.product=NVIDIA-GeForce-GTX-1050-Ti(Extender pod.go 매핑).
+  - {node: gpu-1050ti, profile_gpu: gtx1050ti,  memory_mib: 4096}
+
+sweep:
+  contexts: [2048, 4096, 8192, 16384, 32768]
+  speed_ctx: 4096
+  max_pods_per_gpu: 4
+  vram_margin_mib: 128       # 파드마다 더하는 오차
+  gpu_reserve_mib: 256       # GPU 용량에서 빼 두는 여유
+  repeats: 5
+  fresh_pods_per_repeat: false   # true면 반복마다 파드를 새로 띄움(느림)
+  vram_settle_s: 35          # Ready+워밍업 뒤 스크레이프 2회를 기다림
+  vram_stable_reads: 2
+
+load:
+  conc: 4                    # = -np 4
+  secs: 60
+  warmup_requests: 2
+  n_predict: 128
+  request_timeout_s: 600
+  prompt: "Explain how GPU time-slicing works in Kubernetes, step by step."

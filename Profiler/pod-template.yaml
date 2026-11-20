@@ -1,0 +1,36 @@
+# 프로파일러 측정용 llama-server 파드 틀 (약속 A 고정).
+# sweep.py(cluster.py render)가 달러 기호 자리표시자만 채운다(name namespace node image model_path ctx port claim).
+# 인자 순서·형식은 바꾸지 말 것(스케줄러가 -m, -c를 읽음). 주석에 달러 기호를 쓰면 렌더링이 깨진다.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $name
+  namespace: $namespace
+  labels:
+    app: profiler
+    profiler/run: "true"
+spec:
+  restartPolicy: Never              # 실패 파드를 Error로 남겨 원인(OOM 등)을 본다
+  schedulerName: default-scheduler  # 측정은 노드를 직접 고정한다
+  nodeSelector:
+    kubernetes.io/hostname: $node
+  containers:
+  - name: llama
+    image: $image
+    args: ["-m", "$model_path", "-c", "$ctx", "-np", "4", "-ngl", "all", "--fit", "off",
+           "-fa", "on", "-ub", "512", "--metrics", "--host", "0.0.0.0", "--port", "$port"]
+    ports:
+    - {name: http, containerPort: $port}
+    readinessProbe:
+      httpGet: {path: /health, port: $port}
+      periodSeconds: 2
+      failureThreshold: 600
+    resources:
+      requests: {cpu: 500m, memory: 1Gi, nvidia.com/gpu: 1}
+      limits: {memory: 2Gi, nvidia.com/gpu: 1}
+    volumeMounts:
+    - {name: models, mountPath: /models, readOnly: true}
+  volumes:
+  - name: models
+    persistentVolumeClaim:
+      claimName: $claim             # 기본 model-store (Deploy/storage/MODEL_STORAGE_SPEC.md 방식 A)

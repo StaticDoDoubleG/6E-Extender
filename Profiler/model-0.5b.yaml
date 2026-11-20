@@ -1,0 +1,33 @@
+# 실험(S2) 서빙 파드 틀: qwen2.5-0.5b, 컨텍스트 4096 (하네스 round_plan이 ctx=4096으로 계획함).
+# 하네스(Harness/pod_template.py)가 metadata.name/namespace와 schedulerName을 채운다.
+# 약속 A 인자 순서는 바꾸지 말 것(Extender가 -m, -c를 읽음). B2 배치 규칙·B3 vram-mib는 평가 쪽에서 덧붙인다.
+# 프로파일 표(data/profiles/profile.json)를 잰 파드와 같은 이미지·인자·자원이다.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    app: serving
+    model: qwen2.5-0.5b
+spec:
+  restartPolicy: Never
+  containers:
+  - name: llama
+    image: ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda
+    args: ["-m", "/models/qwen2.5-0.5b-instruct-q4_k_m.gguf", "-c", "4096", "-np", "4", "-ngl", "all",
+           "--fit", "off", "-fa", "on", "-ub", "512", "--metrics", "--cache-ram", "0",
+           "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+    - {name: http, containerPort: 8080}
+    readinessProbe:
+      httpGet: {path: /health, port: 8080}
+      periodSeconds: 2
+      failureThreshold: 600
+    resources:
+      requests: {cpu: 500m, memory: 1Gi, nvidia.com/gpu: 1}
+      limits: {memory: 2Gi, nvidia.com/gpu: 1}
+    volumeMounts:
+    - {name: models, mountPath: /models, readOnly: true}
+  volumes:
+  - name: models
+    persistentVolumeClaim:
+      claimName: model-store
