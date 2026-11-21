@@ -288,9 +288,11 @@ ghcr.io/dowon03/gpu-extender@sha256:8829a1253914ef35950f870cff946d57bfc96cc4c9fd
 
 로컬 증거는 작업공간 tmp/team-extender-deploy의 image-digest.txt, p1-burst.json, p1-burst.metrics, p1-restart.metrics, p1-replacement.json, p2-placement.json, p2.metrics, empty-ledger.metrics, extender-final.log에 보존했다. 실행 스크립트는 tmp/team-extender-check.py다.
 
-### 커밋 전 재검토
+### 커밋 전 재검토의 중간 배포안
 
 팀에서 검증한 YAML의 수정 사항을 저장소에서 재현하도록 deploy/team/render.py를 추가했다. 기본 템플릿에서 PVC·초기화 Job·Service·Deployment와 스케줄러 설정을 생성하며, 인프라 소유 PV·계정·RBAC은 포함하지 않는다. 다이제스트와 pull Secret, 저장 노드 값을 적용한다. 검증한 스케줄러의 보안 설정도 원본 템플릿에 반영했다. 생성 결과 10개 리소스가 실제 사용한 팀용 사본과 일치함을 대조하고 서버 dry-run으로 재확인했다. 태그만 지정한 입력은 생성 전에 거부했다.
+
+이 생성 스크립트 방식은 아래 최종 배포 구성에서 원본 YAML 직접 적용으로 대체했다.
 
 현재 3종 GPU의 라벨이 프로파일 키로 변환되고 해당 VRAM 행을 조회할 수 있는 회귀 검사를 추가했다. 11/21 재검토에서 공유 Contracts의 gtx1660super 추가안을 제외하고, 이후 사용자 요청으로 Extender 내부의 1660 SUPER 호환 처리도 제거했다. 기존 11/19 검증 결과는 당시 이미지로 실행한 이력이다. 현재 지원 범위는 RTX 3070, RTX 3050 6GB, GTX 1050 Ti다.
 
@@ -324,3 +326,9 @@ ghcr.io/dowon03/gpu-extender@sha256:8829a1253914ef35950f870cff946d57bfc96cc4c9fd
 사용자 요청에 따라 노드 라벨 해석과 프로파일 파서의 gtx1660super 허용을 제거했다. 현재 지원하는 키는 Contracts와 동일한 rtx3070, rtx3050-6g, gtx1050ti다. 기존 기종의 라벨·행 연결과 레거시 노드·프로파일 거부 검사, v1의 모든 성능 조합·서빙 템플릿 검사를 포함해 전체 race 테스트와 go vet가 통과했다.
 
 정리한 이미지 integration-20261121을 GHCR에 게시했다. 새 다이제스트는 `ghcr.io/dowon03/gpu-extender@sha256:9e9c3aff76901ddd57b936aeba71ea0ae6fecddfb25ef7e26e12f2f7edb3605e`다. 팀 배포 안내와 로컬 생성 YAML을 이 값으로 갱신했다. 조회 시 exp에 기존 Pending 실험 Pod가 남아 있어, 팀의 회차 사이 이미지 교체 규칙에 따라 실제 Deployment의 참조 변경은 대기한다. 11/19 검증 이력과 당시 이미지 다이제스트는 보존한다. v1 프로파일 내용은 유지한다.
+
+### 최종 배포 구성
+
+사용자 검토에 따라 Extender/deploy의 원본 YAML을 팀 클러스터에 직접 적용하도록 정리했다. extender.yaml에는 Service·Deployment, ledger-storage.yaml에는 PVC를 남겼다. 초기화 Job과 Deployment에 새 GHCR 다이제스트, gpu-extender-ghcr Secret, 저장 노드 gpu-3070을 직접 지정했다. 계정·RBAC과 PV는 인프라의 Deploy/rbac 및 Deploy/storage 정의를 사용한다. 중복 scheduler-rbac.yaml과 team/render.py·team/README.md는 제거했다.
+
+현재 배포 경로와 기존 설치·최초 설치의 순서는 Extender/deploy/README.md 한 곳에 있다. 기존 설치에서는 초기화 Job을 반복하지 않고 Extender와 실험용 스케줄러 4개 YAML을 개별 적용한다. 원본 10개 리소스가 이전 팀용 사본과 일치하고 이미지·Secret·노드가 지정돼 있음을 확인했다. 기존 Deployment·PVC의 서버 dry-run이 통과했고 초기화 Job은 검증용 이름으로 server dry-run create를 통과했다. 문서 링크와 git diff --check도 통과했다. 실제 클러스터 배포는 통합 실행 때 진행한다.

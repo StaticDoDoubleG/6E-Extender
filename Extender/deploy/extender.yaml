@@ -1,59 +1,4 @@
 apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: gpu-extender
-  namespace: team-sched
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: gpu-extender-node-reader
-rules:
-  - apiGroups: [""]
-    resources: ["nodes"]
-    verbs: ["get", "list", "watch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: gpu-extender-node-reader
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: gpu-extender-node-reader
-subjects:
-  - kind: ServiceAccount
-    name: gpu-extender
-    namespace: team-sched
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: gpu-extender
-  namespace: exp
-rules:
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["pods/binding"]
-    verbs: ["create"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: gpu-extender
-  namespace: exp
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: gpu-extender
-subjects:
-  - kind: ServiceAccount
-    name: gpu-extender
-    namespace: team-sched
----
-apiVersion: v1
 kind: Service
 metadata:
   name: gpu-extender
@@ -84,15 +29,17 @@ spec:
         app: gpu-extender
     spec:
       serviceAccountName: gpu-extender
+      imagePullSecrets:
+        - name: gpu-extender-ghcr
       nodeSelector:
-        kubernetes.io/hostname: REPLACE_STORAGE_NODE
+        kubernetes.io/hostname: gpu-3070
       securityContext:
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
       containers:
         - name: extender
-          image: gpu-extender:review
+          image: ghcr.io/dowon03/gpu-extender@sha256:9e9c3aff76901ddd57b936aeba71ea0ae6fecddfb25ef7e26e12f2f7edb3605e
           imagePullPolicy: IfNotPresent
           args:
             - -listen=:8080
