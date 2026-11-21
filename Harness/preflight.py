@@ -5,7 +5,8 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
-from k3d_smoke import GPU_CONFIG, kubectl, ready
+from k3d_smoke import GPU_CONFIG, ready
+from kube_client import kubectl
 from storage import read_json
 
 
@@ -92,7 +93,7 @@ def preflight(config, scheduler=None, server=None, model=None):
             # RoleBindings can allow namespaced operations without access to Namespace objects.
             check("experiment_pod_list", lambda: str(len(json.loads(call("-n", exp, "get", "pods", "-o", "json"))["items"])))
         for verb, resource in (("create", "pods"), ("get", "pods"), ("list", "pods"), ("watch", "pods"),
-                               ("delete", "pods"), ("list", "events")):
+                               ("delete", "pods"), ("list", "events"), ("get", "pods/log")):
             check(f"{exp}: {verb} {resource}", lambda: permission(verb, resource, exp))
         if config.backend == "real_gpu":
             ns = config.harness_namespace

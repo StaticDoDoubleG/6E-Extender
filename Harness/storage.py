@@ -1,4 +1,4 @@
-"""Atomic output, provenance and resume validation for the offline harness."""
+"""Write harness artifacts atomically and verify provenance when resuming offline demo runs."""
 
 from contextlib import contextmanager
 import csv

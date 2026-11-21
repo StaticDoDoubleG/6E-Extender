@@ -1,10 +1,10 @@
-"""Pure experiment planning and synthetic workload helpers (no cluster access)."""
+"""Build experiment plans, generate seeded request arrivals, and summarize request metrics."""
 
 import math
 import random
 
 MODELS = ("qwen2.5-0.5b", "qwen2.5-1.5b", "qwen2.5-3b")
-# Group B2 last: a future real backend must change and restore node settings.
+# Keep B2 last in the default experiment plan.
 CONFIGS = ("b1", "b3", "p1", "p2", "b2")
 METRICS = ("slo_violation_rate", "ttft_p95_ms", "tpot_p95_ms")
 
@@ -48,7 +48,7 @@ def validate_settings(settings):
 
 
 def experiment_plan(seeds=None):
-    """Proposal section 8: 200 planned runs with five seeds; S4 is separate."""
+    """List the S1, S2, S3 and S5 cases for each configuration and seed (200 runs by default)."""
     seeds = validate_seeds([1, 2, 3, 4, 5] if seeds is None else seeds)
     cases = [("S1", "3gpu", None), ("S1", "2gpu", None)]
     cases += [("S2", "3gpu", rho) for rho in (0.3, 0.6, 0.9)]
@@ -59,7 +59,7 @@ def experiment_plan(seeds=None):
 
 
 def initial_pods():
-    """Provisional three-GPU list; real feasibility still requires complete profiles."""
+    """Build the fixed eight-Pod mix with a 4096-token context for each Pod."""
     return [dict(name=f"{model}-{index}", model=model, ctx=4096)
             for model, count in zip(MODELS, (3, 2, 3)) for index in range(1, count + 1)]
 
@@ -127,7 +127,7 @@ def request_summary(rows):
 
 
 def pod_manifest(pod, config, run_id):
-    """Render B1/P1/P2 BusyBox pods only; custom schedulers must exist before apply."""
+    """Render a BusyBox manifest with the B1, P1 or P2 scheduler name for offline validation."""
     if config not in ("b1", "p1", "p2"):
         raise ValueError("Render supports B1/P1/P2 only; B2/B3 need confirmed cluster settings")
     return dummy_manifest(pod, f"sched-{config}", run_id)

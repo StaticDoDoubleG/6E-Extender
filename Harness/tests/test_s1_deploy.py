@@ -13,10 +13,14 @@ class S1DeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
             template = out / "server.json"
+            expression = dict(key="pool", operator="In", values=["gpu"])
             template.write_text(json.dumps({"apiVersion": "v1", "kind": "Pod", "spec": {
+                "affinity": {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {
+                    "nodeSelectorTerms": [{"matchExpressions": [expression]}, {}],
+                }}},
                 "containers": [{"name": "server", "image": "model-server"}]}}))
             cluster = RunConfig("real_gpu", "capstone", "exp", "team-eval", None)
-            plan = dict(scenario="S1", rho=None, scheduler_name="sched-b1", seed=7,
+            plan = dict(allowed_nodes=["gpu-3070", "gpu-3050"], scenario="S1", rho=None, scheduler_name="sched-b1", seed=7,
                         config="b1", profile_sha256="fixture", pods=[
                             dict(template=str(template), name=name) for name in ("second", "first")])
             submitted = []
@@ -24,6 +28,14 @@ class S1DeploymentTests(unittest.TestCase):
                 self.assertEqual((context, ns_flag, namespace), ("capstone", "-n", "exp"))
                 if verb == "create":
                     items = json.loads(Path(args[0]).read_text())["items"]
+                    for item in items:
+                        affinity = item["spec"]["affinity"]["nodeAffinity"]
+                        terms = affinity["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+                        self.assertEqual(terms, [
+                            dict(matchExpressions=[expression],
+                                 matchFields=[dict(key="metadata.name", operator="In", values=[node])])
+                            for node in plan["allowed_nodes"]
+                        ])
                     submitted.extend(items[:1])
                     submitted[0]["metadata"]["uid"] = "observed"
                     raise ValueError("partial create")
@@ -36,7 +48,7 @@ class S1DeploymentTests(unittest.TestCase):
                     submitted.clear()
                     return ""
                 return json.dumps({"items": submitted}) if args[-1] == "json" else ""
-            with patch("k3d_deploy.kubectl", side_effect=call), self.assertRaisesRegex(ValueError, "partial create"):
+            with patch("pod_batch.kubectl", side_effect=call), self.assertRaisesRegex(ValueError, "partial create"):
                 deploy_s1(out, cluster, plan)
             meta = json.loads(next((out / "meta").glob("*.json")).read_text())
             self.assertEqual(meta["cleanup"], "verified_absent")

@@ -1,8 +1,8 @@
-"""Submit one planned S1 round and capture its placement observations."""
+"""Build template Pod manifests for S1 and S2 rounds and submit them for batch deployment."""
 from pathlib import Path
 from uuid import uuid4
 
-from k3d_deploy import PERFORMANCE_FIELDS, deploy_batch
+from pod_batch import PERFORMANCE_FIELDS, deploy_batch
 from pod_template import load_pod_template
 from storage import timestamp
 from round_summary import gpu_set_from_plan
@@ -24,10 +24,50 @@ def deploy_round(out, cluster, plan, workload=None, *, run_id=None):
         name = f"{run_id}-{index}"
         manifest = load_pod_template(Path(pod["template"]), namespace, name, plan["scheduler_name"])
         manifest["metadata"]["labels"]["harness-run"] = run_id
+        if (cluster.backend == "k3d" or plan.get("s1_matrix")) and plan["config"] == "b2":
+            model = manifest["metadata"]["labels"]["model"]
+            spec = manifest["spec"]
+            spec.setdefault("topologySpreadConstraints", []).append(dict(
+                maxSkew=1, topologyKey="kubernetes.io/hostname", whenUnsatisfiable="DoNotSchedule",
+                labelSelector={"matchLabels": {"model": model}}))
+            if model == "qwen2.5-3b":
+                affinity = spec.setdefault("affinity", {}).setdefault("nodeAffinity", {})
+                terms = affinity.setdefault("requiredDuringSchedulingIgnoredDuringExecution",
+                                            {"nodeSelectorTerms": [{}]})["nodeSelectorTerms"]
+                for term in terms:
+                    term.setdefault("matchExpressions", []).append(dict(
+                        key="nvidia.com/gpu.product", operator="In", values=[
+                            "NVIDIA-GeForce-RTX-3070-SHARED", "NVIDIA-GeForce-RTX-3050-SHARED"]))
+        if (cluster.backend == "k3d" or plan.get("s1_matrix")) and plan["config"] == "b3":
+            server = next((c for c in manifest["spec"]["containers"] if c["name"] == "llama"), None)
+            if server is None:
+                raise ValueError("The B3 model template requires a container named llama")
+            for field in ("requests", "limits"):
+                server.setdefault("resources", {}).setdefault(field, {})["fdda.io/vram-mib"] = str(pod["vram_mib"])
+        if plan.get("allowed_nodes"):
+            spec = manifest["spec"]
+            if spec.get("nodeName"):
+                raise ValueError("A node-pinned template bypasses scheduler selection")
+            affinity = spec.setdefault("affinity", {}).setdefault("nodeAffinity", {})
+            required_key = "requiredDuringSchedulingIgnoredDuringExecution"
+            required = affinity.get(required_key)
+            base_terms = [{}] if required is None else [
+                term for term in required["nodeSelectorTerms"]
+                if term.get("matchFields") or term.get("matchExpressions")
+            ]
+            # Terms are ORed. Keep the template constraints in each single-node term.
+            affinity[required_key] = {"nodeSelectorTerms": [
+                {**term, "matchFields": [
+                    *term.get("matchFields", []),
+                    dict(key="metadata.name", operator="In", values=[node]),
+                ]}
+                for term in base_terms for node in plan["allowed_nodes"]
+            ]}
         manifests.append(manifest)
         expected[name] = "ready"
     meta = dict(schema_version=1, result_kind="s1_deployment" if workload is None else "s2_load", backend=cluster.backend,
-                gpu="physical", workload="pod_template", run_id=run_id, context=cluster.context,
+                gpu="physical" if cluster.backend == "real_gpu" else "simulated",
+                workload="pod_template", run_id=run_id, context=cluster.context,
                 namespace=namespace, scheduler_name=plan["scheduler_name"], scenario=scenario, rho=plan["rho"],
                 gpu_set=gpu_set_from_plan(plan),
                 config=plan["config"], seed=plan["seed"], profile_sha256=plan["profile_sha256"],

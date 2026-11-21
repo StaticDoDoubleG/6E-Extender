@@ -1,28 +1,15 @@
-"""Run one BusyBox Pod against the cluster managed by dev/k3d/k3d.py."""
+"""Run a single BusyBox or template Pod, optionally probe the model server, and clean up."""
 
 import json
 from pathlib import Path
-import subprocess
 import time
 from uuid import uuid4
 
 from core import dummy_manifest, initial_pods
+from kube_client import delete_run_pods, kubectl
 from storage import read_json, timestamp, write_json
 
 GPU_CONFIG = Path(__file__).resolve().parents[1] / "dev" / "k3d" / "gpus.json"
-
-
-def kubectl(context, *args, timeout=20, kubeconfig=None):
-    flags = ["--kubeconfig", str(kubeconfig)] if kubeconfig else []
-    cmd = ["kubectl", *flags, "--context", context, *args]
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                                errors="replace", timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        raise ValueError(f"Timed out after {timeout}s: {args}") from exc
-    if result.returncode:
-        raise ValueError(result.stderr.strip() or result.stdout.strip() or f"kubectl failed: {args}")
-    return result.stdout.strip()
 
 
 def ready(resource):
@@ -54,12 +41,6 @@ def ensure_namespace(call, namespace):
         except ValueError:
             if not call(*query):
                 raise
-
-
-def delete_run_pods(call, scope, selector):
-    call(*scope, "delete", "pods", *selector, "--ignore-not-found", "--timeout=60s", timeout=70)
-    if call(*scope, "get", "pods", *selector, "-o", "name"):
-        raise ValueError("Run Pod still present after deletion")
 
 
 def run_smoke(out, run_config=None, template=None, http_port=None, stream=False, rtt_median_ms=None,

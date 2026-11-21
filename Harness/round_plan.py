@@ -35,7 +35,7 @@ def profile_capacity(rows, gpus):
     return peaks, {m: groups["rtx3070", (m,)][m] for m in MODELS}
 
 
-def plan_round(cluster, path, *, config_override=None, seed_override=None):
+def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_matrix=False):
     settings = read_json(path)
     if config_override is not None:
         settings['config'] = config_override
@@ -43,16 +43,33 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None):
         settings['seed'] = seed_override
     config, scenario, seed = settings["config"], settings["scenario"], settings["seed"]
     validate_seeds([seed])
-    if cluster.backend != "real_gpu" or config not in CONFIGS or scenario not in ("S1", "S2"):
-        raise ValueError("Expected real_gpu, a known configuration and S1 or S2")
+    if settings.get("backend", cluster.backend) != cluster.backend:
+        raise ValueError("Round settings and run config specify different backends")
+    local_trial = cluster.backend == "k3d"
+    if s1_matrix and (cluster.backend != "real_gpu" or scenario != "S1"):
+        raise ValueError("S1 matrix measurement requires a real GPU S1 plan")
+    if local_trial and settings.get("backend") != "k3d":
+        raise ValueError("Local trials require explicit k3d round settings")
+    if local_trial and scenario == "S2" and config not in ("p1", "p2"):
+        raise ValueError("Local S2 round trials require p1 or p2")
+    if config not in CONFIGS or scenario not in ("S1", "S2"):
+        raise ValueError("Expected a known configuration and S1 or S2")
     scheduler = f"sched-{config}"
     if cluster.scheduler_name and cluster.scheduler_name != scheduler:
         raise ValueError("Run config scheduler conflicts with round config")
     gpus = settings["gpus"]
     if not isinstance(gpus, list) or "rtx3070" not in gpus or not all(isinstance(g, str) and g for g in gpus) or len(set(gpus)) != len(gpus):
         raise ValueError("Expected distinct profile GPU names including reference GPU rtx3070")
+    allowed_nodes = settings.get("allowed_nodes")
+    if allowed_nodes is not None and (
+        not isinstance(allowed_nodes, list) or len(allowed_nodes) != len(gpus)
+        or not all(isinstance(n, str) and n.strip() for n in allowed_nodes)
+        or len(set(allowed_nodes)) != len(allowed_nodes)
+    ):
+        raise ValueError("allowed_nodes must list one distinct Kubernetes node per configured GPU")
     profile = (path.parent / settings["profile"]).resolve()
-    peaks, solo = profile_capacity(read_json(profile), gpus)
+    rows = read_json(profile)
+    peaks, solo = profile_capacity(rows, gpus)
     warmup = positive_number(settings["warmup_s"], "warmup_s", allow_zero=True)
     measure = positive_number(settings["measure_s"], "measure_s", allow_zero=scenario == "S1")
     pods = []
@@ -65,7 +82,16 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None):
         template = (path.parent / spec["template"]).resolve()
         load_pod_template(template, cluster.experiment_namespace, "preview", scheduler)
         for index in range(1, count + 1):
-            pods.append(dict(name=f"{model}-{index}", model=model, ctx=4096, template=str(template)))
+            pod = dict(name=f"{model}-{index}", model=model, ctx=4096, template=str(template))
+            if local_trial and config == "b3":
+                pod["vram_mib"] = max(row["vram_mib"] for row in rows
+                                      if row["model"] == model and row["ctx"] == 4096
+                                      and not row["corunners"] and row["gpu"] in gpus)
+            if s1_matrix and config == "b3":
+                # The formal B3 declaration uses all GPU types and the 128 MiB margin.
+                pod["vram_mib"] = 128 + max(row["vram_mib"] for row in rows
+                    if row["model"] == model and row["ctx"] == 4096 and not row["corunners"])
+            pods.append(pod)
     if not pods:
         raise ValueError("Round requires at least one Pod")
     rng = random.Random(f"pod-order:{seed}")
@@ -76,7 +102,13 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None):
         raise ValueError("S1 requires null rho")
     rates = request_rates(pods, solo, sum(peaks.values()), rho) if scenario == "S2" else {}
     return dict(execution="plan-only", **{**cluster.public_settings(), "scheduler_name": scheduler},
-                config=config, scenario=scenario, seed=seed, rho=rho, warmup_s=warmup,
+                config=config, scenario=scenario, seed=seed, rho=rho, **({"s1_matrix": True} if s1_matrix else {}), warmup_s=warmup,
                 measure_s=measure, profile=str(profile), profile_sha256=file_hash(profile),
                 gpu_capacity_tok_s=peaks, capacity_tok_s=sum(peaks.values()), pods=pods,
-                requests_per_second=rates)
+                requests_per_second=rates, **({"allowed_nodes": allowed_nodes} if allowed_nodes else {}))
+
+
+def plans_for_fingerprint(plans):
+    """Keep the original serialized key for hashes of resumable S1 experiments."""
+    return [{("nightly_s1" if key == "s1_matrix" else key): value for key, value in plan.items()}
+            for plan in plans]

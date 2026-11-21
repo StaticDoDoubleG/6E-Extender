@@ -1,4 +1,4 @@
-"""Offline experiments and the single-Pod k3d smoke test."""
+"""Run offline validation, plan and execute cluster rounds, and aggregate real-GPU results."""
 
 import argparse
 import json
@@ -19,7 +19,6 @@ SOURCE_FILES = ("harness.py", "core.py", "storage.py", "analysis.py")
 
 
 def synthetic_run(settings, seed):
-    """Same trace AND outcomes for every configuration: this mock has no scheduler model."""
     pods = initial_pods()
     order = list(pods)
     random.Random(f"pod-order:{seed}").shuffle(order)
@@ -65,7 +64,7 @@ def run_demo(out, settings):
         unexpected = {p.name for p in out.glob("mock-*") if p.is_dir()} - {r[0] for r in runs}
         if unexpected:
             raise ValueError(f"Unexpected run folders: {sorted(unexpected)}")
-        # Validate ALL completed runs before resuming or replacing any incomplete run.
+    # Validate all completed demo runs before writing any missing or incomplete run.
         cached = {identifier: completed_summary(out, manifest, identifier, config, seed)
                   for identifier, config, seed in runs}
         completed = skipped = 0
@@ -121,14 +120,16 @@ def main(argv=None):
     parser.add_argument("--model", help="Preflight: expected served model ID")
     parser.add_argument("--run-config", type=Path, help="Cluster execution settings (JSON)")
     parser.add_argument("--out", type=Path,
-                        help="Output root (default: Harness/outputs/demo, or data/results for k3d commands)")
+                        help="Output root (default: Harness/outputs/results for cluster runs, Harness/outputs/demo for offline runs)")
     parser.add_argument("--settings", type=Path, default=ROOT / "settings.demo.json",
                         help="Settings for plan/demo (analyze uses saved experiment settings)")
     parser.add_argument("--configs", nargs="+", choices=CONFIGS)
     parser.add_argument("--seeds", nargs="+", type=int)
     parser.add_argument("--series-id", help="Name of a repeatable experiment series")
     args = parser.parse_args(argv)
-    default_out = ROOT.parent / "data" / "results" if args.command.startswith("k3d-") or args.command in ("template-deploy", "deploy-s1", "run-s2", "run-series", "aggregate") else ROOT / "outputs" / "demo"
+    cluster_results = args.command.startswith("k3d-") or args.command in (
+        "template-deploy", "deploy-s1", "run-s2", "run-series", "aggregate")
+    default_out = ROOT / "outputs" / ("results" if cluster_results else "demo")
     out = (args.out or default_out).resolve()
     try:
         run_config = None

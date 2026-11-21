@@ -17,7 +17,7 @@ class SeriesTests(unittest.TestCase):
             args = (root, cluster, root / "settings", "pilot", ["b1", "p1"], [1, 2])
             calls = []
 
-            def plan(cluster, path, config_override, seed_override):
+            def plan(cluster, path, config_override, seed_override, s1_matrix=False):
                 return dict(config=config_override, seed=seed_override, scenario="S1", pods=[])
 
             def deploy(out, cluster, plan, run_id):
