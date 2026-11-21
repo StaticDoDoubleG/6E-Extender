@@ -1,6 +1,7 @@
 """Submit, observe and clean up a batch of experiment Pods."""
 
 import json
+import re
 import time
 
 from kube_client import delete_run_pods, kubectl
@@ -51,6 +52,24 @@ def snapshot(call, selector, folder, meta, expected):
     return True
 
 
+def confirmed_placement_failure(row, scheduler, cuda_oom):
+    if row["reason"] != "Unschedulable":
+        return cuda_oom
+    message = row.get("message") or ""
+    if scheduler in ("sched-p1", "sched-p2"):
+        codes = set(re.findall(r"\[fdda:([^\]]+)\]", message))
+        blockers = ("existing reservation restricts", "performance profile unavailable",
+                    "no VRAM measurement or bracketing measurements", "GPU node metadata unavailable")
+        if codes - {"capacity", "gpu_slots"} or any(reason in message for reason in blockers):
+            return False
+        if codes or "GPU node unavailable or slots occupied by confirmed placements or reservations" in message:
+            return True
+        if re.search(r"\brequires \d+ MiB including existing pods and margins, GPU budget \d+ MiB\b", message):
+            return True
+    return cuda_oom or any(reason in message for reason in
+                           ("Insufficient nvidia.com/gpu", "Insufficient fdda.io/vram-mib"))
+
+
 def record_s1_outcome(folder, meta, timed_out):
     evidence = meta.get("oom_evidence", {})
     if timed_out:
@@ -70,10 +89,7 @@ def record_s1_outcome(folder, meta, timed_out):
                 continue
             logs = records.get(name, {}).get("containers", {})
             cuda = any(log.get("matching_lines") for c in logs.values() for log in c["logs"].values())
-            message = (row or {}).get("message") or ""
-            insufficient = row and row["reason"] == "Unschedulable" and any(
-                key in message for key in ("Insufficient nvidia.com/gpu", "Insufficient fdda.io/vram-mib"))
-            explained.append(bool(cuda or insufficient))
+            explained.append(confirmed_placement_failure(row, meta.get("scheduler_name"), cuda))
         if explained and all(explained):
             meta["placement_outcome"] = "observed_failure"
         else:

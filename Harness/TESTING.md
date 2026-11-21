@@ -181,3 +181,14 @@ python Harness/run_s1_matrix.py --out $out --execute
 - **인프라 전환** — B2 전후에 `Deploy/scripts/switch-timeslicing-mode.sh b2|b1`, B3 전후에 `Deploy/scripts/patch-b3-vram.sh apply|remove`를 호출한다. 기본 방식에는 Bash, kubectl, Helm과 해당 변경 권한이 필요하다. 스크립트가 쓰는 kubeconfig의 current-context는 capstone이어야 한다. 평가 계정으로 전환할 수 없으면 운영자가 제공한 비대화형 실행 파일을 `--mode-hook <경로>`로 지정한다. 호출 인자는 `b2 b2`, `b2 b1`, `b3 apply`, `b3 remove`이며 성공 시 0을 반환해야 한다.
 - **판정** — 명시적인 GPU/VRAM 부족 또는 컨테이너 로그의 CUDA OOM으로 확인한 미배치는 메타에 `placement_outcome=observed_failure`로 남기고 다음 회차로 진행한다. 미측정 OOM은 빈칸으로 보존한다. 원인 불명 Pending, API·정리·장부 확인 오류는 중단한다.
 - **재개** — `s1-matrix/state.json`은 구성 완료와 복구할 모드를, `series/*.json`은 시도별 run_id를 보존한다. 강제 종료 뒤에는 남은 Pod·장부와 실행 중인 프로세스를 확인하고, 프로세스가 사라진 경우에만 해당 출력의 남은 `.harness.lock`을 정리한다. exp에 Pod가 남으면 모드 복구가 중단되므로 소유 회차의 Pod 정리를 확인한 뒤 재개한다. 최종 표는 같은 경로의 `summary.csv`다.
+### P1·P2 Filter 거부 사유에 대한 추가 사항
+
+Extender의 `FailedNodes[node]` 메시지 형식은 `[fdda:<code>] <설명>`으로 맞춘다. 제안하는 코드는 아래와 같다. 하네스는 스케줄러가 여러 노드 사유를 합친 `PodScheduled` 메시지에서도 대괄호 전체를 식별자로 읽는다.
+
+| 코드 | 의미 | 준비 대기 시간 초과 시 판정 |
+|---|---|---|
+| `[fdda:capacity]` | 여유분을 포함한 VRAM 요구량이 노드 예산을 초과 | `Unschedulable`이면 관측된 배치 실패로 보존 |
+| `[fdda:gpu_slots]` | Filter의 GPU 슬롯 가용성 검사 거부 | 위와 동일 |
+| `[fdda:reservation]`, `[fdda:performance_profile]` | 기존 예약 제한 또는 성능 프로파일 누락 | 실행 중단 |
+
+하네스는 기존 Extender의 VRAM 예산·슬롯 거부 문구도 인식한다. 예약 제한·프로파일 누락과 자원 부족이 한 메시지에 섞이거나 알 수 없는 코드가 포함되면 중단한다. 이 판정은 S1 본 실험에만 적용된다.

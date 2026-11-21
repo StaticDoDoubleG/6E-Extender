@@ -48,3 +48,35 @@ class S1MatrixTests(unittest.TestCase):
             record_s1_outcome(folder, meta, True)
             self.assertTrue(meta["errors"])
             self.assertNotIn("placement_outcome", meta)
+
+    def test_extender_filter_rejections_at_s1_deadline(self):
+        capacity = "requires 8064 MiB including existing pods and margins, GPU budget 7936 MiB"
+        slots = "GPU node unavailable or slots occupied by confirmed placements or reservations"
+        reservation = "existing reservation restricts this UID to its original node, or requires review"
+        profile = "performance profile unavailable: no performance profile for model"
+        cases = [
+            (capacity, True), (slots, True), ("[fdda:capacity] translated detail", True),
+            ("[fdda:gpu_slots] changed detail", True),
+            (reservation, False), (profile, False), (f"{slots}, 1 {reservation}", False),
+            (f"Insufficient nvidia.com/gpu, 1 {profile}", False),
+            ("[fdda:capacity] full, 1 [fdda:reservation] requires review", False),
+            ("[fdda:performance_profile] missing", False), ("[fdda:gpu_slots_other] unknown", False),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            write_json(folder / "oom.json", {"pods": {"pod": {"uid": "uid", "containers": {}}}})
+            for scheduler in ("sched-p1", "sched-p2", "sched-b1"):
+                for message, capacity_failure in cases:
+                    for reason in ("Unschedulable", None):
+                        with self.subTest(scheduler=scheduler, reason=reason, message=message):
+                            row = dict(uid="uid", ready=False, reason=reason,
+                                       message=f"0/3 nodes are available: 2 {message}.")
+                            meta = dict(errors=[], scheduler_name=scheduler, pods={"pod": row},
+                                        oom_evidence={"file": "oom.json", "complete": False})
+                            record_s1_outcome(folder, meta, True)
+                            # Baselines retain their native insufficient-GPU rule.
+                            native = scheduler == "sched-b1" and "Insufficient nvidia.com/gpu" in message
+                            saved = reason == "Unschedulable" and (native or
+                                    (scheduler in ("sched-p1", "sched-p2") and capacity_failure))
+                            self.assertEqual(meta.get("placement_outcome") == "observed_failure", saved)
+                            self.assertEqual(bool(meta["errors"]), not saved)
