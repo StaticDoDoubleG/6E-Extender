@@ -335,6 +335,36 @@ ghcr.io/dowon03/gpu-extender@sha256:8829a1253914ef35950f870cff946d57bfc96cc4c9fd
 
 ## 2026-11-21 race detector 검증
 
-Windows에서 64비트 MinGW-w64 gcc 16.1.0(x86_64-ucrt-posix-seh)과 Go 1.26.3으로 `CGO_ENABLED=1 go test -race -count=1 ./...`를 실행해 통과했다. 데이터 경합 보고는 없었다. `go vet ./...`도 통과했다. 이전 절에서 C 컴파일러 문제로 실행하지 못한 항목을 이 결과로 대신한다.
+Windows에서 64비트 MinGW-w64 gcc 16.1.0(x86_64-ucrt-posix-seh)과 Go 1.26.3으로 `CGO_ENABLED=1 go test -race -count=1 ./...`를 실행해 통과했다. 데이터 경합 보고는 없었다. `go vet ./...`도 통과했다. 2026-11-10 Linux 컨테이너 race 검사에 더해 Windows 네이티브 환경에서도 확인한 결과다.
 
-실제 GPU 자원 요청 경로, 실측 프로파일의 VRAM·TPOT 예측 오차, TPOT 100ms 초과 시 선택 역전은 팀 클러스터 접근이 필요해 아직 검증하지 않았다.
+## 2026-11-21 팀 클러스터 실 GPU 검증
+
+team-sched의 gpu-extender, scheduler-p1, scheduler-p2를 replicas 1로 올려 검증하고, 끝난 뒤 원래대로 0으로 되돌렸다. 검증 전후로 exp 네임스페이스에 다른 실험 파드가 없음을 확인했다. 실제 llama.cpp 파드(`ghcr.io/ggml-org/llama.cpp:server-cuda`, Contracts 인자, `-c 4096`, model-store 읽기 전용, `nvidia.com/gpu: 1`)를 exp에 만들었다. 노드는 gpu-3070(8192), gpu-3050(6144), gpu-1050ti(4096 MiB)이고 시분할 replicas는 4다. 노드 라벨은 GFD의 `nvidia.com/gpu.product`, `nvidia.com/gpu.memory`를 사용했다.
+
+### P1 실제 GPU 자원 요청 경로
+
+| 항목 | 관측 결과 |
+|---|---|
+| qwen2.5-3b 5개 일괄 제출 | 5개 모두 Running(3070 2, 3050 2, 1050ti 1). Filter 5회, Bind 5회 |
+| 추가 2개 제출 | 6번째는 3070에 배치, 7번째는 세 노드 모두 VRAM 예산 초과로 Pending |
+| 장부 대 NVML | 장부 3070 6732, 3050 4316, 1050ti 2114 MiB. NVML 3070 전체 사용량 6751 MiB |
+| 예측 VRAM 오차 | 프로세스별 NVML 2244 / 2158 / 2114 MiB가 프로파일 vram_mib와 일치(오차 0 MiB) |
+| 기타 | lock_expirations 0, storage_errors 0, profile_fallback 0, 삭제 후 장부 행 제거 |
+
+### TPOT 예측 오차
+
+Profiler와 같은 조건(파드마다 동시 요청 4개, 60초, n_predict 128, ignore_eos, cache_prompt false, 같은 프롬프트)으로 같은 노드의 파드 전체에 동시에 부하를 걸었다. 기준값은 서버 timings.predicted_per_token_ms의 P95다.
+
+| 구성 (qwen2.5-3b) | 프로파일 TPOT | 실측 P95 | 오차 |
+|---|---|---|---|
+| gtx1050ti 단독 | 54.3 ms | 53.8 ms | -0.9% |
+| rtx3050-6g, 3b 동거 1 | 48.6 ms | 43.3 ms | -10.9% |
+| rtx3070, 3b 동거 2 | 29.1 ms | 27.3~27.6 ms | -5.2~-6.2% |
+
+세 경우 모두 프로파일 값이 실측보다 크거나 같아 SLO 판단은 보수적인 쪽이다. 각 구성은 1회 측정이다.
+
+### P2 TPOT 100ms 초과에 따른 선택 역전
+
+프로파일로 구성을 골랐다. 1050ti에 0.5b 2개, 3050에 0.5b 1개를 sched-p2와 nodeSelector로 먼저 배치한 뒤, 3070을 nodeAffinity로 제외하고 3b 1개를 sched-p2로 제출했다. 프로파일 계산상 1050ti는 손실 1.087이지만 3b의 TPOT 107.5 ms로 위반 1건, 3050은 손실 1.106이고 위반 0건이다. 손실만 보면 1050ti가 우선이지만, 위반 수가 먼저 비교되므로 3050이 선택돼야 한다.
+
+결과는 gpu-3050에 배치됐다. Prioritize 1회, 오류 0회였고 장부 3050은 2710 MiB(552+2158)였다. 노드별 점수는 로그에 남지 않으므로, 역전 여부는 위 프로파일 계산과 배치 결과로 판단했다. 1050ti에 실제로 넣었을 때의 TPOT는 측정하지 않았다. VRAM 사용률 동률 해소는 클러스터에서 재현하지 않았다.
