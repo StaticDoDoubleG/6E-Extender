@@ -215,7 +215,7 @@ current-context: capstone
 - [x] 팀원 파드에서 PVE 관리 IP로 접속이 막힌다
 - [x] 팀원 kubeconfig로 `kubectl get nodes --show-labels`에서 GPU 라벨이 보인다
 - [x] 보조 스케줄러로 `exp`에 파드를 배치·바인딩할 수 있다
-- [ ] 피어 삭제 후 해당 기기에서 접속이 끊긴다
+- [x] 피어 삭제 후 해당 기기에서 접속이 끊긴다
 
 ---
 

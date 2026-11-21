@@ -4,7 +4,7 @@
 - 승인자: 최준원(인프라)
 - 범위: 네트워크(PVE SDN VXLAN, 게이트웨이, 방화벽, VPN 터널)와 제어 환경(관리 접근 경로, k3s 컨트롤 플레인 접속, 팀원 접근 통제)
 - 범위 밖: GPU 패스스루, 드라이버, Container Toolkit, 디바이스 플러그인, 모델. RTX 3070·3050에서 이미 검증했으며 「RTX 3070·3050 선행 구축 및 재현 측정 절차」(`prebuild-repro.md`, 이하 「선행 구축」)를 그대로 따른다. 승인자가 운영하는 WireGuard VPN 서버의 설정도 Agent가 바꾸지 않는다(승인자 작업, 6.5).
-- **세 번째 노드(VM 203)**: GTX 1050 Ti는 승인자가 직접 붙인다. 그 전까지 VM 203에는 **GTX 1660 Super가 패스스루된다.** 1660 Super는 클러스터 동작 확인용이며, 그 측정값은 프로파일 표에 넣지 않는다. 1050 Ti 교체 작업은 Agent가 하지 않는다(10장).
+- **세 번째 노드(VM 203)**: GTX 1050 Ti가 패스스루된다(2026-11-19 승인자가 1660 Super에서 교체, 10장). 구축 초기에 쓴 1660 Super는 클러스터 동작 확인용이었고 그 측정값은 프로파일 표에 넣지 않았다.
 - 이 지시서는 「선행 구축」 4장의 "1050 Ti를 WireGuard로 붙일 때" 절차와 「클러스터 접근 구성 및 팀원 접근 안내」(`cluster-access.md`, 이하 「접근 안내」) 1.3의 WireGuard 구성을 대체한다.
 
 ## 0. Agent 실행 규칙
@@ -28,7 +28,7 @@
    │        │ k3snet 다리                       │
  ══╪═══ SDN VXLAN VNet k3snet (K3S_NET), 호스트는 이 대역에 IP 없음 ══╪══
    │  VM 201 gpu-3070   VM 202 gpu-3050         │  VM 203 gpu-1050ti
-   │                                            │  (1660 Super 패스스루, 1050 Ti 교체 전까지)
+   │                                            │  (GTX 1050 Ti 패스스루)
 ```
 
 | 경로 | 규칙 |
@@ -401,9 +401,9 @@ gx 201 'ip -br addr; ping -c2 <GW_K3S_IP>; curl -s -m5 https://ifconfig.me; echo
 
 마지막 출력이 VPN 서버의 공인 IP여야 한다. 안 되면 웹 콘솔에서 netplan을 고친다.
 
-### 8.2 VM 203 `gpu-1050ti` (노드 B, GTX 1660 Super 패스스루)
+### 8.2 VM 203 `gpu-1050ti` (노드 B, GTX 1050 Ti 패스스루)
 
-1050 Ti가 붙기 전까지 이 VM에는 GTX 1660 Super를 패스스루한다. 패스스루와 IOMMU는 「선행 구축」 1장을 노드 B에서 1660 Super의 장치 ID로 실행한다(재부팅이 필요하므로 `[정지]`). 1660 Super가 자기 Audio(그리고 있으면 USB) 장치와만 같은 IOMMU 그룹에 있어야 한다.
+이 VM에는 GTX 1050 Ti를 패스스루한다(구축 초기에는 1660 Super를 썼고 2026-11-19 교체, 10장). 패스스루와 IOMMU는 「선행 구축」 1장을 노드 B에서 1050 Ti의 장치 ID로 실행한다(재부팅이 필요하므로 `[정지]`). 1050 Ti가 자기 Audio(그리고 있으면 USB) 장치와만 같은 IOMMU 그룹에 있어야 한다.
 
 노드 B에서:
 
@@ -414,7 +414,7 @@ qm create 203 --name gpu-1050ti --ostype l26 --machine q35 --bios ovmf \
   --cpu host --cores 4 --memory 8192 --balloon 0 \
   --scsihw virtio-scsi-single --serial0 socket --vga std --agent enabled=1 \
   --net0 virtio,bridge=<SDN_VNET>,mtu=1450 \
-  --hostpci0 0000:<1660 Super 버스>:00,pcie=1
+  --hostpci0 0000:<1050 Ti 버스>:00,pcie=1
 qm set 203 --scsi0 local-lvm:0,import-from=/var/lib/vz/template/noble-server-cloudimg-amd64.img,iothread=1,discard=on
 qm resize 203 scsi0 60G
 qm set 203 --ide2 local-lvm:cloudinit --boot order=scsi0
@@ -472,10 +472,10 @@ unset TOKEN
 
 「접근 안내」 1.12 체크리스트도 통과해야 한다.
 
-## 10. GTX 1050 Ti 교체 (승인자 작업, Agent 범위 밖)
+## 10. GTX 1050 Ti 교체 (승인자 작업, 2026-11-19 완료)
 
-- 1050 Ti는 승인자가 직접 붙인다. Agent는 VM 203의 GPU, 호스트 이름, k3s 노드 등록을 바꾸지 않는다.
-- 그 전까지 VM 203에는 GTX 1660 Super 패스스루를 유지한다.
+- 승인자가 VM 203의 GPU를 GTX 1660 Super에서 GTX 1050 Ti로 바꾸고, 호스트·k3s 노드 이름을 `gpu-1050ti`로 정했다. Agent는 VM 203의 GPU, 호스트 이름, k3s 노드 등록을 바꾸지 않는다.
+- 교체 후 모델 파일 해시(`Deploy/storage/MODEL_STORAGE_SPEC.md` 1.1)와 B2·B3 전환을 다시 확인했다.
 - 교체 후에도 네트워크는 그대로 쓴다. VM 203의 NIC·MAC·`IP_NODE3`, k3snet, 게이트웨이 규칙은 바꿀 필요가 없다. 1050 Ti를 다른 PVE 노드에 꽂으면 그 노드를 4장의 `--peers`에 추가해야 한다.
 - 승인자가 교체를 마치고 요청하면, Agent는 9장의 2·3·4·12·13을 다시 실행해 보고한다.
 
