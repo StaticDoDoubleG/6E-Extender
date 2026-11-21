@@ -332,3 +332,9 @@ ghcr.io/dowon03/gpu-extender@sha256:8829a1253914ef35950f870cff946d57bfc96cc4c9fd
 사용자 검토에 따라 Extender/deploy의 원본 YAML을 팀 클러스터에 직접 적용하도록 정리했다. extender.yaml에는 Service·Deployment, ledger-storage.yaml에는 PVC를 남겼다. 초기화 Job과 Deployment에 새 GHCR 다이제스트, gpu-extender-ghcr Secret, 저장 노드 gpu-3070을 직접 지정했다. 계정·RBAC과 PV는 인프라의 Deploy/rbac 및 Deploy/storage 정의를 사용한다. 중복 scheduler-rbac.yaml과 team/render.py·team/README.md는 제거했다.
 
 현재 배포 경로와 기존 설치·최초 설치의 순서는 Extender/deploy/README.md 한 곳에 있다. 기존 설치에서는 초기화 Job을 반복하지 않고 Extender와 실험용 스케줄러 4개 YAML을 개별 적용한다. 원본 10개 리소스가 이전 팀용 사본과 일치하고 이미지·Secret·노드가 지정돼 있음을 확인했다. 기존 Deployment·PVC의 서버 dry-run이 통과했고 초기화 Job은 검증용 이름으로 server dry-run create를 통과했다. 문서 링크와 git diff --check도 통과했다. 실제 클러스터 배포는 통합 실행 때 진행한다.
+
+## 2026-11-21 race detector 검증
+
+Windows에서 64비트 MinGW-w64 gcc 16.1.0(x86_64-ucrt-posix-seh)과 Go 1.26.3으로 `CGO_ENABLED=1 go test -race -count=1 ./...`를 실행해 통과했다. 데이터 경합 보고는 없었다. `go vet ./...`도 통과했다. 이전 절에서 C 컴파일러 문제로 실행하지 못한 항목을 이 결과로 대신한다.
+
+실제 GPU 자원 요청 경로, 실측 프로파일의 VRAM·TPOT 예측 오차, TPOT 100ms 초과 시 선택 역전은 팀 클러스터 접근이 필요해 아직 검증하지 않았다.
