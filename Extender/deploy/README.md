@@ -1,90 +1,85 @@
-# 비교용 스케줄러·P1·P2 배포 검토본
+# 팀 클러스터의 Extender·스케줄러 배포
 
-팀 인프라 담당과 검토할 배포 구성이다. 2026-11-10 로컬 k3s VM에서 분리된 네임스페이스·테스트 이미지·local PV 경로를 사용하는 사본으로 Deployment, Service DNS, ServiceAccount, PV/PVC, 초기화 Job, ConfigMap 볼륨 갱신과 수동 해제를 검증했다. 해당 VM 사본에서는 managedResources를 생략했으며, 이후 k3d에서는 이를 유지하고 가짜 GPU 확장 자원 요청으로 P1/P2 배치를 검증했다. [검증 기록](../docs/VALIDATION.md)의 적용 차이와 남은 범위를 확인한다. 팀 클러스터의 설정과 실제 GPU 경로는 별도 검증이 필요하다.
+이 폴더의 YAML을 팀 클러스터에 직접 적용한다. 인프라 담당과 스케줄러 담당이 같은 파일과 순서를 사용한다. Extender 이미지와 저장 노드는 원본에 지정돼 있으며, 별도 생성 스크립트나 파일 교체 단계 없이 `kubectl apply -f`로 배포한다.
 
-## 사전 조건
+## 파일과 관리 범위
 
-- `team-sched`, `exp` 네임스페이스와 GPU 시분할 replicas 4가 준비되어 있어야 한다.
-- 영속 장부의 호스트 디렉터리와 PV/PVC가 준비되어 있어야 한다. 아래 첫 설치 절차를 따른다.
-- 실제 노드에 `nvidia.com/gpu.product`, `nvidia.com/gpu.memory` 라벨이 있어야 한다.
-- P1·P2 실험 파드는 Contracts의 모델 인자와 `nvidia.com/gpu: 1` 자원 요청을 사용한다. 각각 `sched-p1`, `sched-p2`를 지정한다.
-- GPU 노드는 실험 전용으로 운영하고 exp 밖의 GPU 작업을 동시에 실행하지 않는다.
-- 실험은 한 번에 한 구성만 실행한다. 회차 사이에 `exp`와 활성 장부 점유를 모두 비운다. 불확실한 종료의 점유는 [수동 확인·해제](../docs/RECOVERY.md#수동-확인과-해제) 후 진행하며, DB를 다시 초기화하지 않는다. Extender는 `exp`만 감시한다.
-- 실측 프로파일의 VRAM 및 P2 성능값이 실험 조합을 포함하는지 먼저 확인한다. 샘플 값은 기능 확인용이다.
-- `gpu-extender:review`는 로컬 검토용 이미지명이다. 팀 레지스트리 경로와 태그 또는 digest로 변경하고 각 노드에서 받을 수 있게 준비한다.
-- kube-scheduler 이미지는 로컬 VM에서 확인한 `v1.36.5`로 기재했다. 팀 API 서버 버전에 맞춰 확인한다.
-- 노드나 파드 접근을 제한하는 NetworkPolicy가 있으면 스케줄러→Extender:8080, 두 구성요소→API 서버, DNS 통신을 인프라 담당과 확인한다.
+| 파일 | 적용할 리소스 |
+|---|---|
+| `extender.yaml` | Extender Service와 Deployment. 기존 `team-sched/gpu-extender` 계정 사용 |
+| `ledger-storage.yaml` | 기존 `gpu-extender-ledger` PV에 연결하는 `team-sched` PVC |
+| `ledger-init.yaml` | 최초 설치 때 SQLite 장부를 생성하는 Job |
+| `scheduler-baselines.yaml` | 기존 `exp-scheduler` 계정을 사용하는 B1·B2·B3 스케줄러 |
+| `scheduler-p1.yaml`, `scheduler-p2.yaml` | 기존 `exp-scheduler` 계정을 사용하는 P1·P2 스케줄러 |
 
-## 이미지
+PV·노드 디렉터리는 인프라의 [ledger-pv.yaml](../../Deploy/storage/ledger-pv.yaml), 계정·RBAC은 [extender-rbac.yaml](../../Deploy/rbac/extender-rbac.yaml)과 [scheduler-rbac.yaml](../../Deploy/rbac/scheduler-rbac.yaml)에서 관리한다. 이슈 #5에서 준비한 설정이다.
 
-저장소 루트에서 실행한다.
+Extender와 초기화 Job은 다음 설정을 함께 사용한다.
 
-```bash
-docker build -t gpu-extender:review -f Extender/Dockerfile Extender
+- 이미지 `ghcr.io/dowon03/gpu-extender@sha256:9e9c3aff76901ddd57b936aeba71ea0ae6fecddfb25ef7e26e12f2f7edb3605e`
+- 저장 노드 `gpu-3070`, PVC `gpu-extender-ledger`
+- 실행 UID/GID 및 fsGroup `65532`
+- 이미지 다운로드 Secret `team-sched/gpu-extender-ghcr`
+- 장부 ID ConfigMap `team-sched/gpu-extender-ledger-settings`
+
+새 이미지를 배포할 때 두 파일의 `image:`를 같은 GHCR 다이제스트로 갱신하고 실험 메타데이터에도 기록한다. 현재 다이제스트는 11/21 정리본이며 race 테스트와 go vet를 통과했다. 검증 기록의 11/19 팀 배치·복구 결과는 당시 이미지로 수행한 이력이다. [검증 기록](../docs/VALIDATION.md)을 확인한다.
+
+## 기존 설치의 통합 배포
+
+현재 팀 클러스터는 장부 초기화와 v1 프로파일 ConfigMap 적용이 완료된 상태다. 저장소 루트의 PowerShell에서 배포 담당자의 kubeconfig 경로를 지정하고 다음 순서로 적용한다. 각 명령이 실패하면 원인을 확인한 뒤 다음 단계로 진행한다.
+
+실험 회차 사이에 `exp`의 실험 Pod와 Extender의 활성 장부 점유가 비었는지 확인한다. 인프라가 준비한 GPU 시분할·라벨을 사용하며, B2·B3 전환은 평가·인프라 담당이 관리한다. 기존 PVC가 `Bound`이고 필요한 실행 계정·ConfigMap·다운로드 Secret이 있는지 확인한다.
+
+```powershell
+$cfg = 'C:\path\to\team-kubeconfig.yaml'
+
+kubectl --kubeconfig "$cfg" -n team-sched get serviceaccount gpu-extender exp-scheduler
+kubectl --kubeconfig "$cfg" -n team-sched get pvc gpu-extender-ledger
+kubectl --kubeconfig "$cfg" -n team-sched get configmap gpu-extender-ledger-settings gpu-profile
+kubectl --kubeconfig "$cfg" -n team-sched get secret gpu-extender-ghcr
+
+kubectl --kubeconfig "$cfg" apply -f Extender/deploy/extender.yaml
+kubectl --kubeconfig "$cfg" -n team-sched rollout status deployment/gpu-extender --timeout=120s
+
+kubectl --kubeconfig "$cfg" apply -f Extender/deploy/scheduler-baselines.yaml
+kubectl --kubeconfig "$cfg" apply -f Extender/deploy/scheduler-p1.yaml
+kubectl --kubeconfig "$cfg" apply -f Extender/deploy/scheduler-p2.yaml
+kubectl --kubeconfig "$cfg" -n team-sched rollout status deployment/scheduler-baselines --timeout=120s
+kubectl --kubeconfig "$cfg" -n team-sched rollout status deployment/scheduler-p1 --timeout=120s
+kubectl --kubeconfig "$cfg" -n team-sched rollout status deployment/scheduler-p2 --timeout=120s
 ```
 
-Extender는 하나의 장부와 락을 사용하므로 replicas 1과 Recreate 전략을 사용한다. ledger-storage.yaml, ledger-init.yaml, extender.yaml의 REPLACE_STORAGE_NODE를 같은 실제 노드명으로 바꾸고, init Job과 Deployment에 같은 이미지 경로를 넣는다. 실험 실행 중의 Extender 또는 스케줄러 교체는 회차 사이로 미룬다.
+기존 설치에서는 장부 파일과 ledger-id를 계속 사용한다. `ledger-init.yaml`은 최초 설치용이므로 위 네 파일을 개별 적용한다.
 
-## 영속 장부 첫 설치
+Extender는 Pod의 ServiceAccount로 API를 호출한다. 개인 토큰은 이미지나 ConfigMap에 넣지 않는다. P1·P2의 실험 Pod는 `schedulerName`과 `nvidia.com/gpu: 1`을 지정한다. 실제 모델은 Contracts의 고정 인자와 v1을 측정한 모델·이미지를 사용한다.
 
-저장 노드에서 장부 전용 디렉터리를 준비한다. 기존 데이터 디렉터리를 재사용하거나 소유권을 일괄 변경하지 않는다.
+## 최초 설치 때의 준비
 
-```bash
-sudo install -d -o 65532 -g 65532 -m 0700 /var/lib/gpu-extender
+이 절은 새로운 설치의 순서다. 인프라에서 PV·디렉터리·RBAC을 준비하고 team-sched에 다운로드 Secret을 만든 뒤 진행한다. local PV 디렉터리 `/var/lib/gpu-extender`는 UID/GID 65532가 쓸 수 있게 준비한다.
+
+```powershell
+kubectl --kubeconfig "$cfg" apply -f Extender/deploy/ledger-storage.yaml
+kubectl --kubeconfig "$cfg" -n team-sched wait --for=jsonpath='{.status.phase}'=Bound pvc/gpu-extender-ledger --timeout=120s
+
+$ledgerId = [guid]::NewGuid().ToString()
+kubectl --kubeconfig "$cfg" -n team-sched create configmap gpu-extender-ledger-settings --from-literal=ledger-id="$ledgerId"
+
+kubectl --kubeconfig "$cfg" -n team-sched create configmap gpu-profile --from-file=profile.json=data/profiles/profile.json
+kubectl --kubeconfig "$cfg" apply -f Extender/deploy/ledger-init.yaml
+kubectl --kubeconfig "$cfg" -n team-sched wait --for=condition=complete job/gpu-extender-ledger-init --timeout=120s
 ```
 
-네임스페이스가 준비된 클러스터에서 PV/PVC를 적용한다. 저장 경로·노드·Retain 정책을 인프라 담당과 확인한다. local PV는 해당 노드의 디스크가 유지되는 장애만 복구한다.
-
-```bash
-kubectl apply -f Extender/deploy/ledger-storage.yaml
-
-# 설치별 고유 식별자를 한 번 생성한다. 같은 설치에서 다시 생성하지 않는다.
-LEDGER_ID=$(python3 -c 'import uuid; print(uuid.uuid4())')
-kubectl -n team-sched create configmap gpu-extender-ledger-settings \
-  --from-literal=ledger-id="$LEDGER_ID"
-
-kubectl apply -f Extender/deploy/ledger-init.yaml
-kubectl -n team-sched wait --for=condition=complete \
-  job/gpu-extender-ledger-init --timeout=120s
-```
-
-init Job은 기존 DB를 덮어쓰지 않는다. 이후 재시작·업데이트에서는 이 초기화 절차를 반복하지 않는다. 장부 식별자 설정을 장부와 독립적으로 보존하고, 장부가 없어졌을 때 초기화로 우회하지 않는다. DB 소유권 잠금은 같은 볼륨을 사용하는 중복 실행을 차단하며 노드 분리 상황의 fencing을 대신하지 않는다.
-
-## 적용 순서
-
-아래 명령은 인프라 담당이 네임스페이스, 권한, 이미지 경로를 확인한 뒤 실행한다. 저장소 루트를 작업 디렉터리로 사용한다.
-
-```bash
-# 현재 클러스터 확인
-kubectl config current-context
-
-# 기존 인프라 정의에 이미 있는 권한은 담당자와 diff 후 적용
-kubectl diff -f Extender/deploy/scheduler-rbac.yaml
-kubectl apply -f Extender/deploy/scheduler-rbac.yaml
-
-# 실제 표로 경로를 지정한다. 개발 확인용은 Contracts/sample_profile.json 사용.
-kubectl -n team-sched create configmap gpu-profile \
-  --from-file=profile.json=data/profiles/profile.json \
-  --dry-run=client -o yaml | kubectl apply -f -
-
-kubectl apply -f Extender/deploy/extender.yaml
-kubectl -n team-sched rollout status deployment/gpu-extender --timeout=120s
-
-kubectl apply -f Extender/deploy/scheduler-baselines.yaml
-kubectl apply -f Extender/deploy/scheduler-p1.yaml
-kubectl apply -f Extender/deploy/scheduler-p2.yaml
-kubectl -n team-sched rollout status deployment/scheduler-baselines --timeout=120s
-kubectl -n team-sched rollout status deployment/scheduler-p1 --timeout=120s
-kubectl -n team-sched rollout status deployment/scheduler-p2 --timeout=120s
-```
-
-Extender는 Pod의 ServiceAccount를 사용한다. kubeconfig와 개인 토큰을 이미지나 ConfigMap에 넣지 않는다. 스케줄러 권한은 저장소의 `docs/cluster-access.md` 1.6 정의를 재사용했다.
-
-P1·P2 매니페스트에는 `managedResources`가 있으므로 GPU를 요청하지 않는 더미 파드는 Extender 호출 검증에 사용할 수 없다. 로컬 VM 검증은 이 조건을 생략한 테스트용 설정을 사용했다. 이후 k3d에서는 이 설정을 유지하고 가짜 GPU 확장 자원을 광고한 뒤 `nvidia.com/gpu: 1`을 요청하는 더미 파드로 호출·배치를 확인했다. 실제 device plugin과 GPU 할당은 별도 검증 대상이다.
+초기화 Job이 Complete가 되면 위 Extender와 스케줄러 적용 순서로 진행한다. 이후에는 같은 PVC와 ledger-id를 사용한다. PVC는 Retain PV에 연결되므로 실험 전환 때 삭제하지 않는다. 초기화 Job은 기존 DB를 덮어쓰지 않는다. DB가 사라졌다면 재초기화로 우회하지 않고 인프라 담당과 복구한다.
 
 ## 프로파일 갱신
 
-ConfigMap을 같은 명령으로 갱신하면 파일이 투영된 후 애플리케이션이 약 2초 간격으로 확인한다. Kubernetes의 볼륨 반영 시간은 별도로 소요된다. `subPath` 마운트를 사용하면 파일 갱신이 전달되지 않는다.
+11/21 확정한 v1은 공지에 따라 12/6 실험 종료까지 유지한다. 이후 승인된 표를 갱신할 때는 다음 명령을 사용한다.
+
+```powershell
+kubectl --kubeconfig "$cfg" -n team-sched create configmap gpu-profile --from-file=profile.json=data/profiles/profile.json --dry-run=client -o yaml | kubectl --kubeconfig "$cfg" apply -f -
+```
+
+ConfigMap 파일이 투영된 후 애플리케이션이 약 2초 간격으로 확인한다. Kubernetes의 볼륨 반영 시간은 별도로 소요된다. `subPath` 마운트를 사용하면 파일 갱신이 전달되지 않는다.
 
 - 잘못된 표는 거부하고 마지막 정상 표를 유지한다.
 - 정상 표는 장부가 비어 있고 Filter–Bind 락이 풀렸을 때 적용한다.

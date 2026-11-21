@@ -254,3 +254,87 @@ CGO_ENABLED=1 GOMAXPROCS=2 go test -race -p 1 -count=1 -timeout=10m -v ./...
 - 최초 이미지 빌드에서는 배포용 `.dockerignore`가 테스트 파일을 제외하여 `[no test files]`가 출력됐다. 이를 통과 근거로 사용하지 않고, 테스트와 Contracts를 포함한 실제 저장소 마운트로 재실행한 위 결과를 사용했다.
 
 검사용 이미지는 golang:1.26.2-bookworm 기반 `gpu-extender:race-check`이며 실행 컨테이너에는 CPU 2개·메모리 3g 상한을 적용하고 종료 후 자동 제거했다. 원본 로그는 로컬 작업공간의 `tmp/extender-race-check.log`에 보관했다. 실행된 테스트 경로에서 레이스가 검출되지 않았다는 결과이며, 모든 실행 순서에 대한 무경합 증명이나 처리 지연 평가를 의미하지 않는다. GPU·팀 클러스터 통합 검증 범위는 그대로 남아 있다.
+
+## 팀 클러스터 GHCR 배포와 단독 검증 (2026-11-19)
+
+이슈 #5에서 인프라가 준비한 ServiceAccount와 RBAC, local PV를 사용했다. gpu-3070의 PVC gpu-extender-ledger는 Bound였다. 이슈 #6의 GHCR 방식으로 dowon03 계정에서 이미지를 게시했다. 익명 GHCR 접근은 HTTP 401로 거부됐으며, team-sched의 gpu-extender-ghcr Secret으로 노드 다운로드에 성공했다. 토큰 값은 결과 파일에 기록하지 않았다.
+
+초기화 Job과 Extender Deployment에 같은 다이제스트를 사용했다.
+
+```text
+ghcr.io/dowon03/gpu-extender@sha256:8829a1253914ef35950f870cff946d57bfc96cc4c9fdfc0159060911f68c6b43
+```
+
+실제 GTX 1660 SUPER에 맞춰 GPU 라벨 해석, 프로파일 검증 및 JSON 스키마에 gtx1660super를 추가했다. 빌드와 전체 go test -race가 통과했다. 샘플 표 사본에 합성 행을 추가했으며 값은 VRAM 2250 MiB, TPS 60, TPOT 160ms, ctx 4096, 동거자 없음이다. 실측 표는 이후 서빙·프로파일러 통합에서 적용한다.
+
+팀용 YAML 사본에서는 인프라 소유 PV·ServiceAccount·RBAC 정의를 제외했다. 초기화 Job과 Extender를 gpu-3070에 고정하고 UID/GID 65532를 유지했다. 실험용 스케줄러에는 비루트 실행, 권한 상승 금지, capabilities ALL 제거와 RuntimeDefault seccomp를 추가해 restricted PodSecurity 경고를 해소했다.
+
+| 검증 | 관측 결과 |
+|---|---|
+| GHCR 배포 | gpu-3070에서 다이제스트 이미지 다운로드 성공 |
+| 장부 초기화 | Bound PVC에 초기화 Job Complete, UID 65532로 장부 생성 |
+| 기동 | Extender와 baseline/P1/P2 스케줄러 Deployment 각각 1/1 Ready |
+| 비교용 프로필 | sched-b1/b2/b3로 요청한 더미 GPU Pod 각각 Running |
+| P1 용량 제한 | 9개 제출, 7 Running·2 Pending; 3070 3개·3050 2개·1660 SUPER 2개 |
+| VRAM 거부 | 3050/1660 SUPER 후보의 GPU 슬롯이 남아 있어도 VRAM 부족으로 탈락한 FailedScheduling 이벤트 확인. 별도 후보의 GPU 슬롯 부족도 이벤트에 구분돼 기록됨 |
+| 재시작 복구 | Extender Pod UID 교체 후 confirmed 7개, 장부 3070=6732·3050=4316·1660 SUPER=4500 MiB 복원 |
+| 반환과 재배치 | Running Pod 1개 정상 삭제 후 대기 Pod가 같은 노드에 배치, 총 Running 7개 유지 |
+| P2 | 첫 Pod gpu-3070, 두 번째 Pod gpu-3050; 실제 스케줄러 Prioritize 2회, 오류 0 |
+| 종료 정리 | exp 테스트 Pod 모두 정상 삭제, 활성 장부 지표 행 없음, storage_errors=0·ready=1 확인 |
+
+더미 Pod는 busybox sleep으로 GPU 1칸을 실제 요청했다. B1/B2/B3 검증은 스케줄러 이름별 기동·배치 확인이며 B2 인프라 슬롯 전환과 B3 VRAM 요청 비교 평가는 별도다. 저장 노드 재부팅이나 전원 장애는 이번 검증 범위 밖이다.
+
+검증 종료 후 합성 표가 실험에 사용되지 않도록 이번에 올린 Extender와 baseline/P1/P2 Deployment 4개를 replicas=0으로 내렸다. PVC, 장부 파일, 초기화 Job, ConfigMap, 다운로드용 Secret과 GHCR 이미지는 유지했다. 다음 실행에서는 장부를 재초기화하지 않고 같은 ledger-id와 PVC를 사용한다. 실제 모델·실측 프로파일·VRAM/OOM/TPOT 정확도 및 G9 P95 평가는 통합 단계에 남아 있다.
+
+로컬 증거는 작업공간 tmp/team-extender-deploy의 image-digest.txt, p1-burst.json, p1-burst.metrics, p1-restart.metrics, p1-replacement.json, p2-placement.json, p2.metrics, empty-ledger.metrics, extender-final.log에 보존했다. 실행 스크립트는 tmp/team-extender-check.py다.
+
+### 커밋 전 재검토의 중간 배포안
+
+팀에서 검증한 YAML의 수정 사항을 저장소에서 재현하도록 deploy/team/render.py를 추가했다. 기본 템플릿에서 PVC·초기화 Job·Service·Deployment와 스케줄러 설정을 생성하며, 인프라 소유 PV·계정·RBAC은 포함하지 않는다. 다이제스트와 pull Secret, 저장 노드 값을 적용한다. 검증한 스케줄러의 보안 설정도 원본 템플릿에 반영했다. 생성 결과 10개 리소스가 실제 사용한 팀용 사본과 일치함을 대조하고 서버 dry-run으로 재확인했다. 태그만 지정한 입력은 생성 전에 거부했다.
+
+이 생성 스크립트 방식은 아래 최종 배포 구성에서 원본 YAML 직접 적용으로 대체했다.
+
+현재 3종 GPU의 라벨이 프로파일 키로 변환되고 해당 VRAM 행을 조회할 수 있는 회귀 검사를 추가했다. 11/21 재검토에서 공유 Contracts의 gtx1660super 추가안을 제외하고, 이후 사용자 요청으로 Extender 내부의 1660 SUPER 호환 처리도 제거했다. 기존 11/19 검증 결과는 당시 이미지로 실행한 이력이다. 현재 지원 범위는 RTX 3070, RTX 3050 6GB, GTX 1050 Ti다.
+
+재검토 후 Linux/amd64·Go 1.26.2에서 전체 go test -race가 통과했다. 상위 테스트 29개와 subprocess 도우미 1개로 구성되며 도우미는 부모 테스트에서 실행한다. go vet -p 1 ./...도 exit=0이었다. 원본 샘플과 팀 검증용 합성 표는 변경한 JSON 스키마를 통과했고, 변경 문서의 로컬 링크와 git diff --check를 확인했다. 서버 dry-run 후 Deployment 4개의 replicas=0이 유지됨을 확인했다.
+
+## 최신 main 통합 전 대조 (2026-11-21)
+
+기준은 main의 26d31be6560dd7b7ae4130050f737ebc4a98b8e8이다. 미커밋 스케줄러 변경을 보존하며 작업 브랜치를 이 커밋까지 fast-forward했다. v1 프로파일 원본은 수정하지 않았다. 아래 검사는 로컬에서 수행했으며 exp의 기존 Pod나 노드 설정을 변경하지 않았다.
+
+- v1 표 157행은 JSON 스키마와 중복 행·양수 성능값 검사를 통과했다. 그중 성능값이 있는 4096 컨텍스트 121행은 신규·동거 Pod의 TPOT와 RTX 3070 단독 기준을 포함한 P2 순위 계산을 모두 통과했다.
+- Profiler의 실제 모델 템플릿 3개는 `-m`, `-c`, GPU 요청 1개가 Extender에서 해석되고, 3 GPU 각각의 VRAM 프로파일과 연결됐다. 추가된 `--cache-ram 0`은 기존 파서와 호환됐다.
+- TestPublishedProfileAndServingTemplates를 추가해 최신 main의 실제 표와 템플릿을 대상으로 위 인터페이스를 회귀 검사한다. 검토 사본에 현재 Extender 소스를 대입한 전체 race 테스트와 go vet가 통과했다.
+- 최신 Profiler 테스트는 14개 중 13개 통과, 로컬 Go 실행 파일 부재로 파서 검사 1개가 skip이었다. 해당 실제 표 파서·순위 계산은 Linux Go 검사에서 별도로 통과했다. Harness 테스트는 37개 모두 통과했다. 최초 샌드박스 실행에서는 로컬 HTTP 서버 접근이 WinError 10013으로 실패했으며, 네트워크가 허용된 실행에서 다시 통과한 결과를 사용했다.
+- B3는 최신 main에 따라 `fdda.io/vram-mib`를 사용한다. k3d 광고·조회, Contracts와 상세 설계의 이름 및 B3 실행 전후 자원 apply/remove 절차를 최신 main과 동기화했다. 이 변경으로 P1/P2의 GPU 자원 이름 `nvidia.com/gpu`는 바뀌지 않는다.
+
+### 평가·통합 담당과 확인할 항목
+
+확인 시점의 main에는 다음 범위가 남아 있다. 서빙·프로파일러와 하네스 구현은 이번 검토에서 직접 수정하지 않았다.
+
+| 확인 항목 | main의 현재 코드와 영향 |
+|---|---|
+| B2·B3 템플릿과 전환 | Profiler/model-*.yaml에는 공통 서빙 템플릿만 있다. Harness는 외부 템플릿을 읽지만 B2 affinity/분산, B3 자원 요청과 노드 전환 스크립트를 자동으로 연결하지 않는다. 평가 담당이 공지의 템플릿 연결 작업을 마무리해야 한다. |
+| S1 OOM 판정 | Harness/k3d_deploy.py의 measurements에서 cuda_oom은 null로 초기화되고 실측 집계가 없다. deploy-s1은 120초 안의 Running/Ready 배치를 확인한다. 공지의 OOM 0건 판정에는 컨테이너 상태·로그에 대한 별도 수집 또는 담당자의 명시적인 확인이 필요하다. |
+| 회차 전환과 장부 | 하네스는 API에서 해당 회차 Pod가 삭제됐는지를 확인한다. P1/P2는 그 뒤 Extender의 활성 장부도 비어야 다음 회차로 넘어갈 수 있다. API 삭제만 확인되면 종료 불확실 예약이 남을 수 있으므로 Extender 지표도 대조한다. |
+| 실험 메타데이터·지표 | 하네스는 profile_sha256을 남기지만 Extender 이미지 다이제스트와 드라이버·k3s 버전 기록, Extender P95·GPU 이용률 수집은 아직 연결되지 않았다. data/README.md의 결과 조건과 맞춰 평가 담당이 수집한다. |
+
+프로파일은 11/21 커밋을 v1으로 고정하며 12/6까지 보완 사항은 별도로 기록한다. 이번 검토 결과로 표를 다시 생성하거나 값을 변경하지 않았다. 실제 모델 응답·CUDA OOM·지연·GPU 이용률 평가는 통합 실행에서 확인한다.
+
+### 1660 SUPER 지원 제거 (2026-11-21)
+
+사용자 요청에 따라 노드 라벨 해석과 프로파일 파서의 gtx1660super 허용을 제거했다. 현재 지원하는 키는 Contracts와 동일한 rtx3070, rtx3050-6g, gtx1050ti다. 기존 기종의 라벨·행 연결과 레거시 노드·프로파일 거부 검사, v1의 모든 성능 조합·서빙 템플릿 검사를 포함해 전체 race 테스트와 go vet가 통과했다.
+
+정리한 이미지 integration-20261121을 GHCR에 게시했다. 새 다이제스트는 `ghcr.io/dowon03/gpu-extender@sha256:9e9c3aff76901ddd57b936aeba71ea0ae6fecddfb25ef7e26e12f2f7edb3605e`다. 팀 배포 안내와 로컬 생성 YAML을 이 값으로 갱신했다. 조회 시 exp에 기존 Pending 실험 Pod가 남아 있어, 팀의 회차 사이 이미지 교체 규칙에 따라 실제 Deployment의 참조 변경은 대기한다. 11/19 검증 이력과 당시 이미지 다이제스트는 보존한다. v1 프로파일 내용은 유지한다.
+
+### 최종 배포 구성
+
+사용자 검토에 따라 Extender/deploy의 원본 YAML을 팀 클러스터에 직접 적용하도록 정리했다. extender.yaml에는 Service·Deployment, ledger-storage.yaml에는 PVC를 남겼다. 초기화 Job과 Deployment에 새 GHCR 다이제스트, gpu-extender-ghcr Secret, 저장 노드 gpu-3070을 직접 지정했다. 계정·RBAC과 PV는 인프라의 Deploy/rbac 및 Deploy/storage 정의를 사용한다. 중복 scheduler-rbac.yaml과 team/render.py·team/README.md는 제거했다.
+
+현재 배포 경로와 기존 설치·최초 설치의 순서는 Extender/deploy/README.md 한 곳에 있다. 기존 설치에서는 초기화 Job을 반복하지 않고 Extender와 실험용 스케줄러 4개 YAML을 개별 적용한다. 원본 10개 리소스가 이전 팀용 사본과 일치하고 이미지·Secret·노드가 지정돼 있음을 확인했다. 기존 Deployment·PVC의 서버 dry-run이 통과했고 초기화 Job은 검증용 이름으로 server dry-run create를 통과했다. 문서 링크와 git diff --check도 통과했다. 실제 클러스터 배포는 통합 실행 때 진행한다.
+
+## 2026-11-21 race detector 검증
+
+Windows에서 64비트 MinGW-w64 gcc 16.1.0(x86_64-ucrt-posix-seh)과 Go 1.26.3으로 `CGO_ENABLED=1 go test -race -count=1 ./...`를 실행해 통과했다. 데이터 경합 보고는 없었다. `go vet ./...`도 통과했다. 이전 절에서 C 컴파일러 문제로 실행하지 못한 항목을 이 결과로 대신한다.
+
+실제 GPU 자원 요청 경로, 실측 프로파일의 VRAM·TPOT 예측 오차, TPOT 100ms 초과 시 선택 역전은 팀 클러스터 접근이 필요해 아직 검증하지 않았다.
