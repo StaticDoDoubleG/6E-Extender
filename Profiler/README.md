@@ -136,7 +136,7 @@ KV 총량 = 토큰당 KV 크기 × L
   - [nvidia-smi 문서](https://docs.nvidia.com/deploy/nvidia%2Dsmi/index.html) (`--query-compute-apps`, `--query-gpu`, `--format=csv`가 무슨 뜻인지 정도는 봐라.)
   - [Prometheus 쿼리 API](https://prometheus.io/docs/prometheus/latest/querying/api/) (`/api/v1/query`: 값 한 번 읽어라.)
   - [PromQL 기초](https://prometheus.io/docs/prometheus/latest/querying/basics/) (Instant vector selectors)
-- 수집기의 **지표 이름**은 팀장이 추후 정할 것이니 설치되면 이름을 받아 `Profiler/config.yaml`에 적으라.
+- 수집기의 **지표 이름**과 Prometheus 주소는 `Deploy/storage/MODEL_STORAGE_SPEC.md` 2장에 확정되어 있고 `Profiler/config.yaml`에 반영되어 있다.
 
 ### 1.11 Python (측정 프로그램용)
 이미 `Contracts`와 참고 구현에 있는 만큼만 쓰면 된다.

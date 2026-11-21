@@ -96,7 +96,7 @@ spec:
 |---|---|---|
 | **Prometheus (클러스터 내부 DNS)** | `http://prometheus.infra.svc.cluster.local:9090` | 파드(Harness, Extender 등) 내부에서 HTTP API (`/api/v1/query`, `/api/v1/query_range`) 호출 시 사용 |
 | **Grafana (VPN 외부 접속)** | `http://10.77.50.11:3000` | 웹 브라우저 접속용 (`FDDA k3s 3-Node GPU Cluster Overview` 대시보드 기본 설정됨) |
-| **노드별 Exporter 직접 조회** | `http://10.77.50.11:9400/metrics`<br>`http://10.77.50.12:9400/metrics`<br>`http://10.77.50.13:9400/metrics` | 15초 주기로 Prometheus가 스크레이프함 |
+| **노드별 Exporter 직접 조회** | `http://10.77.50.11:9400/metrics`<br>`http://10.77.50.12:9400/metrics`<br>`http://10.77.50.13:9400/metrics` | 5초 주기로 Prometheus가 스크레이프함(job `nvml-gpu-exporter`) |
 
 ### 2.2 노출되는 GPU 메트릭(지표) 이름 4종
 | 메트릭 이름 | 타입 | 단위 / 범위 | 라벨(Labels) | 설명 |

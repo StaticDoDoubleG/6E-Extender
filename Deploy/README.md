@@ -48,6 +48,7 @@ Deploy/
   network/         # NetworkPolicy, nftables 예시
   device-plugin/   # 시분할 설정(replicas 4 / B2용 3070 4·3050 3·1050Ti 2)
   monitoring/      # Prometheus, Grafana, GPU 지표 수집기
+  storage/         # 모델 볼륨(model-store), extender 장부 PV, 모델 볼륨 명세
   scripts/         # kubeconfig 발급, B2 전환, B3 fdda.io/vram-mib 패치
 ```
 
@@ -81,6 +82,8 @@ Deploy/
 | `device-plugin/` | `values-b1-uniform.yaml` | **B1 (기본)**: 전 노드 균등 Time-Slicing (`replicas: 4`, `renameByDefault: false`, GFD 활성화) |
 | `device-plugin/` | `values-b2-proportional.yaml` | **B2 (VRAM 비례)**: 노드별 차등 Time-Slicing (`gpu-3070=4`, `gpu-3050=3`, `node3(1050 Ti)=2`) |
 | `monitoring/` | `monitoring-stack.yaml` | `infra` 네임스페이스 내 `nvml-gpu-exporter` DaemonSet(`:9400`), `prometheus` (`:9090`), `grafana` (`LoadBalancer` `10.77.50.11:3000`) |
+| `storage/` | `model-store-pv.yaml` | `exp`·`team-serving`·`team-eval`의 `model-store` PVC와 PV(각 노드 `/var/lib/fdda-models`, 30Gi RWX). 사용법은 `MODEL_STORAGE_SPEC.md` |
+| `storage/` | `ledger-pv.yaml` | extender 장부용 PV(`team-sched/gpu-extender-ledger`) |
 | `scripts/` | `generate-kubeconfigs.sh` | 팀원 3인용 1년(`8760h`) 만료 `kubeconfig-*.yaml` 발급 스크립트 |
 | `scripts/` | `switch-timeslicing-mode.sh` | B1(`4/4/4`) ↔ B2(`4/3/2`) Time-Slicing 설정 즉시 전환 스크립트 |
 | `scripts/` | `patch-b3-vram.sh` | **B3**: 노드 Status에 `fdda.io/vram-mib` (`7936`, `5888`, `3840`: gpu.memory − 256) 확장 자원 패치/제거 스크립트 |
