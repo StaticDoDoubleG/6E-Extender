@@ -99,6 +99,56 @@ func TestParsePod(t *testing.T) {
 	}
 }
 
+func TestGPUNodeAndProfileKeysAgree(t *testing.T) {
+	for product, gpu := range map[string]string{
+		"NVIDIA-GeForce-RTX-3070-SHARED":    "rtx3070",
+		"NVIDIA-GeForce-RTX-3050-SHARED":    "rtx3050-6g",
+		"NVIDIA-GeForce-GTX-1050-Ti-SHARED": "gtx1050ti",
+	} {
+		t.Run(product, func(t *testing.T) {
+			node := &v1.Node{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{
+				"nvidia.com/gpu.product": product, "nvidia.com/gpu.memory": "6144",
+			}}}
+			parsed, ok := parseNode(node)
+			if !ok || parsed.gpu != gpu {
+				t.Fatalf("node GPU: %v, %v; want %s", parsed, ok, gpu)
+			}
+			data, err := json.Marshal([]profileRow{{Model: "qwen2.5-3b", GPU: parsed.gpu,
+				Context: 4096, VRAM: 2250, Corunners: []string{}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			profiles, err := parseProfiles(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			vram, err := profiles.vram("qwen2.5-3b", parsed.gpu, 4096)
+			if err != nil || vram != 2250 {
+				t.Fatalf("node/profile lookup mismatch: %d, %v", vram, err)
+			}
+		})
+	}
+}
+
+func TestLegacyGPUIsRejected(t *testing.T) {
+	for _, product := range []string{"NVIDIA-GeForce-GTX-1660-SUPER", "NVIDIA-GeForce-GTX-1660-SUPER-SHARED"} {
+		node := &v1.Node{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{
+			"nvidia.com/gpu.product": product, "nvidia.com/gpu.memory": "6144",
+		}}}
+		if _, ok := parseNode(node); ok {
+			t.Fatalf("legacy GPU node accepted: %s", product)
+		}
+	}
+	data, err := json.Marshal([]profileRow{{Model: "qwen2.5-3b", GPU: "gtx1660super",
+		Context: 4096, VRAM: 2250, Corunners: []string{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseProfiles(data); err == nil {
+		t.Fatal("legacy GPU profile accepted")
+	}
+}
+
 func request[T any](t *testing.T, handler http.Handler, route string, args any) T {
 	t.Helper()
 	body, err := json.Marshal(args)

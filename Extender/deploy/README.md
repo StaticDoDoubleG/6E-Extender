@@ -1,8 +1,10 @@
 # 비교용 스케줄러·P1·P2 배포 검토본
 
-팀 인프라 담당과 검토할 배포 구성이다. 2026-11-10 로컬 k3s VM에서 분리된 네임스페이스·테스트 이미지·local PV 경로를 사용하는 사본으로 Deployment, Service DNS, ServiceAccount, PV/PVC, 초기화 Job, ConfigMap 볼륨 갱신과 수동 해제를 검증했다. 해당 VM 사본에서는 managedResources를 생략했으며, 이후 k3d에서는 이를 유지하고 가짜 GPU 확장 자원 요청으로 P1/P2 배치를 검증했다. [검증 기록](../docs/VALIDATION.md)의 적용 차이와 남은 범위를 확인한다. 팀 클러스터의 설정과 실제 GPU 경로는 별도 검증이 필요하다.
+Extender와 실험용 스케줄러의 배포 구성이다. 로컬 k3s VM·k3d 검증 후, 2026-11-19 팀 클러스터에서 GHCR 이미지, 인프라 계정·RBAC·local PV, GPU 자원을 요청하는 더미 Pod로 배치와 재시작 복구를 확인했다. 팀용 설정은 [팀 배포 절차](team/README.md)로 생성하며, 적용 차이와 실제 모델·성능 평가의 남은 범위는 [검증 기록](../docs/VALIDATION.md)을 따른다.
 
 ## 사전 조건
+
+이슈 #5·#6의 팀 클러스터에서는 기존 PV·계정·RBAC을 사용하는 [팀 배포 절차](team/README.md)를 따른다. 아래 전체 매니페스트 적용 순서는 저장소와 RBAC을 직접 준비하는 초기 설치용이다.
 
 - `team-sched`, `exp` 네임스페이스와 GPU 시분할 replicas 4가 준비되어 있어야 한다.
 - 영속 장부의 호스트 디렉터리와 PV/PVC가 준비되어 있어야 한다. 아래 첫 설치 절차를 따른다.
@@ -11,7 +13,7 @@
 - GPU 노드는 실험 전용으로 운영하고 exp 밖의 GPU 작업을 동시에 실행하지 않는다.
 - 실험은 한 번에 한 구성만 실행한다. 회차 사이에 `exp`와 활성 장부 점유를 모두 비운다. 불확실한 종료의 점유는 [수동 확인·해제](../docs/RECOVERY.md#수동-확인과-해제) 후 진행하며, DB를 다시 초기화하지 않는다. Extender는 `exp`만 감시한다.
 - 실측 프로파일의 VRAM 및 P2 성능값이 실험 조합을 포함하는지 먼저 확인한다. 샘플 값은 기능 확인용이다.
-- `gpu-extender:review`는 로컬 검토용 이미지명이다. 팀 레지스트리 경로와 태그 또는 digest로 변경하고 각 노드에서 받을 수 있게 준비한다.
+- `gpu-extender:review`는 로컬 검토용 이미지명이다. 이슈 #6의 팀 배포 방식은 스케줄러 담당 계정의 GHCR을 사용하며, 초기화 Job과 Deployment의 이미지를 같은 `ghcr.io/dowon03/gpu-extender@sha256:...`로 고정한다. 비공개 이미지에는 `team-sched`의 다운로드용 Secret을 두 Pod 템플릿의 `imagePullSecrets`로 연결한다.
 - kube-scheduler 이미지는 로컬 VM에서 확인한 `v1.36.5`로 기재했다. 팀 API 서버 버전에 맞춰 확인한다.
 - 노드나 파드 접근을 제한하는 NetworkPolicy가 있으면 스케줄러→Extender:8080, 두 구성요소→API 서버, DNS 통신을 인프라 담당과 확인한다.
 
