@@ -21,14 +21,14 @@
 |---|---|---|---|
 | B1 | A의 기본 프로필 | `schedulerName`만 지정 | 시분할 replicas 4 |
 | B2 | A의 B2 프로필 | 3B는 3050·3070에만(nodeAffinity), 같은 모델끼리 분산(PodTopologySpread) | replicas를 3070 4·3050 3·1050 Ti 2로 전환 |
-| B3 | A의 기본 프로필과 같은 설정 | `vram-mib` requests 선언(기본 컨텍스트 4096 기준, GPU 종류 중 최댓값) | 노드에 `vram-mib` 광고(`gpu.memory` − 256 MiB) |
+| B3 | A의 기본 프로필과 같은 설정 | `fdda.io/vram-mib` requests 선언(기본 컨텍스트 4096 기준, GPU 종류 중 최댓값) | 노드에 `fdda.io/vram-mib` 광고(`gpu.memory` − 256 MiB) |
 | P1 | B | `schedulerName`만 지정 | replicas 4 |
 | P2 | C | `schedulerName`만 지정 | replicas 4 |
 
 운영 규칙:
 - 실험은 한 번에 한 구성만 돌린다. 스케줄러끼리는 서로의 배치를 모르고, extender 장부에는 P1·P2 파드만 들어간다. 회차 사이에 `exp`를 비우고 활성 장부 점유가 없는지도 확인한다. API에서 삭제돼도 종료가 불확실한 항목은 남을 수 있으므로 3.4.5의 절차로 정리한 뒤 다음 회차를 시작한다. released 이력은 삭제할 필요가 없다.
 - B2의 replicas는 디바이스 플러그인 설정이라 B2 실험 전후로 노드 설정을 바꾸고 플러그인을 다시 띄워야 한다. 평가 하네스는 B2 실험을 한데 묶어 실행하고, 전환 단계를 넣는다.
-- `vram-mib` 확장 자원은 상시 광고해 두어도 B3 파드만 요청하므로 다른 구성에 영향이 없다.
+- `fdda.io/vram-mib` 확장 자원은 B3 실행 때만 광고한다(`Deploy/scripts/patch-b3-vram.sh apply`/`remove`, 하네스가 B3 전후 호출). 다른 구성 실험 중에는 노드에 남기지 않는다.
 
 ## 2. extender 구조
 

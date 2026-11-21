@@ -30,7 +30,7 @@ GPU 3장(RTX 3070 8GB, RTX 3050 6GB, GTX 1050 Ti 4GB)을 하나의 k3s 클러스
 | 모델 파일을 파드에 넣는 방법(볼륨 등) | 강윤원 | 9주차 첫날 |
 | GPU 지표 수집기와 지표 이름, Prometheus 주소 | 강윤원 | 9주차 |
 | 보조 스케줄러용 ServiceAccount, 네임스페이스 | 이도원 | 9주차 |
-| B2 노드 설정 전환 스크립트, B3 `vram-mib` 광고 | 조보연 | 11주차 전 |
+| B2 노드 설정 전환 스크립트, B3 `fdda.io/vram-mib` 광고 | 조보연 | 11주차 전 |
 
 | 받는 것 | 주는 사람 |
 |---|---|
@@ -48,7 +48,7 @@ Deploy/
   network/         # NetworkPolicy, nftables 예시
   device-plugin/   # 시분할 설정(replicas 4 / B2용 3070 4·3050 3·1050Ti 2)
   monitoring/      # Prometheus, Grafana, GPU 지표 수집기
-  scripts/         # kubeconfig 발급, B2 전환, B3 vram-mib 패치
+  scripts/         # kubeconfig 발급, B2 전환, B3 fdda.io/vram-mib 패치
 ```
 
 **비밀 정보(kubeconfig, WireGuard 키, Grafana 비밀번호, 토큰)는 이 폴더에 두지 말 것.**
@@ -83,7 +83,7 @@ Deploy/
 | `monitoring/` | `monitoring-stack.yaml` | `infra` 네임스페이스 내 `nvml-gpu-exporter` DaemonSet(`:9400`), `prometheus` (`:9090`), `grafana` (`LoadBalancer` `10.77.50.11:3000`) |
 | `scripts/` | `generate-kubeconfigs.sh` | 팀원 3인용 1년(`8760h`) 만료 `kubeconfig-*.yaml` 발급 스크립트 |
 | `scripts/` | `switch-timeslicing-mode.sh` | B1(`4/4/4`) ↔ B2(`4/3/2`) Time-Slicing 설정 즉시 전환 스크립트 |
-| `scripts/` | `patch-b3-vram.sh` | **B3**: 노드 Status에 `vram-mib` (`7936`, `5888`, `3840`: gpu.memory − 256) 확장 자원 패치/제거 스크립트 |
+| `scripts/` | `patch-b3-vram.sh` | **B3**: 노드 Status에 `fdda.io/vram-mib` (`7936`, `5888`, `3840`: gpu.memory − 256) 확장 자원 패치/제거 스크립트 |
 
 ### 클러스터 주요 엔드포인트 및 메트릭 요약
 

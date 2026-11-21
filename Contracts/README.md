@@ -31,7 +31,7 @@ llama-server -m <모델> -c <컨텍스트 길이> -np 4 -ngl all --fit off -fa o
 ## 3. 약속 C. 스케줄러 이름
 - 제공: 이도원 → 사용: 조보연
 - 이름 5개: `sched-b1`, `sched-b2`, `sched-b3`, `sched-p1`, `sched-p2`
-- 평가는 실험 파드의 `schedulerName`으로 방식을 고른다. B2는 배치 규칙(nodeAffinity, PodTopologySpread), B3는 `vram-mib` 요청이 파드 템플릿에 추가로 들어간다.
+- 평가는 실험 파드의 `schedulerName`으로 방식을 고른다. B2는 배치 규칙(nodeAffinity, PodTopologySpread), B3는 `fdda.io/vram-mib` 요청이 파드 템플릿에 추가로 들어간다.
 - 띄우는 스케줄러는 3개(A: b1·b2·b3 / B: p1 / C: p2).
 
 ---

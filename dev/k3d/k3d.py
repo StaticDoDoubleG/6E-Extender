@@ -78,7 +78,7 @@ def fake_gpus():
         vram = mem - CFG["vram_mib_margin"]
         patch = json.dumps([
             {"op": "add", "path": "/status/capacity/nvidia.com~1gpu", "value": str(rep)},
-            {"op": "add", "path": "/status/capacity/vram-mib", "value": str(vram)},
+            {"op": "add", "path": "/status/capacity/fdda.io~1vram-mib", "value": str(vram)},
         ])
         kubectl("patch", "node", node, "--subresource=status", "--type=json", "-p", patch)
         # Kubelet이 capacity를 allocatable에 비동기로 반영할 때까지 기다린다.
@@ -87,12 +87,12 @@ def fake_gpus():
         while True:
             result = kubectl("get", "node", node, "-o", "json", capture=True)
             allocatable = json.loads(result.stdout)["status"].get("allocatable", {})
-            if allocatable.get("nvidia.com/gpu") == str(rep) and allocatable.get("vram-mib") == str(vram):
+            if allocatable.get("nvidia.com/gpu") == str(rep) and allocatable.get("fdda.io/vram-mib") == str(vram):
                 break
             if time.monotonic() >= deadline:
                 sys.exit(f"{node}: GPU allocatable 반영이 지연됩니다. 노드 상태를 확인하세요.")
             time.sleep(1)
-        print(f"  → {node}: {spec['gpu']} (VRAM {mem} MiB, 칸 {rep}, vram-mib {vram})")
+        print(f"  → {node}: {spec['gpu']} (VRAM {mem} MiB, 칸 {rep}, fdda.io/vram-mib {vram})")
 
 
 def up(allow_cgroup_v1=False, servers_memory=None, agents_memory=None):
@@ -124,7 +124,7 @@ def status():
     kubectl(
         "get", "nodes", "-o",
         r"custom-columns=NAME:.metadata.name,GPU:.status.allocatable.nvidia\.com/gpu,"
-        r"VRAM_MIB:.status.allocatable.vram-mib",
+        r"VRAM_MIB:.status.allocatable.fdda\.io/vram-mib",
     )
 
 

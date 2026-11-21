@@ -243,15 +243,15 @@ Profiler/
 
 ## 5. 검증 체크리스트 (제출 전에 스스로)
 
-- [ ] 모든 파드가 약속 A 인자와 동일한 인자로 실행됨 (`kubectl get pod -o yaml`로 확인)
-- [ ] 모든 레이어가 GPU에 올라간 로그가 있음 (`-ngl all`, `--fit off`)
-- [ ] 측정 시점에 같은 GPU에 **의도하지 않은 다른 파드가 없음**
-- [ ] 같은 조건을 5회 반복했고, 값이 크게 흔들리지 않음 (흔들리면 원인 기록)
-- [ ] 측정 중 요청 실패(`errors`)가 0, 아니면 이유를 기록
-- [ ] `tpot_ms`는 `timings.predicted_per_token_ms`의 P95이고 `1/tok_per_s`가 아님
-- [ ] 같은 조건에서 `nvidia-smi` 값과 Prometheus 값이 128 MiB 안으로 일치
-- [ ] `profile.json`이 스키마 검증을 통과
-- [ ] 이미지 다이제스트, llama.cpp 빌드 정보, 드라이버 버전을 같이 기록
+- [x] 모든 파드가 약속 A 인자와 동일한 인자로 실행됨 (`kubectl get pod -o yaml`로 확인)
+- [x] 모든 레이어가 GPU에 올라간 로그가 있음 (`-ngl all`, `--fit off`)
+- [x] 측정 시점에 같은 GPU에 **의도하지 않은 다른 파드가 없음**
+- [x] 같은 조건을 5회 반복했고, 값이 크게 흔들리지 않음 (흔들리면 원인 기록)
+- [x] 측정 중 요청 실패(`errors`)가 0, 아니면 이유를 기록
+- [x] `tpot_ms`는 `timings.predicted_per_token_ms`의 P95이고 `1/tok_per_s`가 아님
+- [x] 같은 조건에서 `nvidia-smi` 값과 Prometheus 값이 128 MiB 안으로 일치
+- [x] `profile.json`이 스키마 검증을 통과
+- [x] 이미지 다이제스트, llama.cpp 빌드 정보, 드라이버 버전을 같이 기록
 
 ---
 

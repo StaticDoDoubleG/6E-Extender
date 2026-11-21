@@ -113,6 +113,6 @@ curl http://127.0.0.1:18080/metrics
 
 ## 비교용 스케줄러 A
 
-`scheduler-baselines.yaml`은 Extender 없이 sched-b1·sched-b2·sched-b3를 제공한다. B1·B3는 기본 점수 설정이고 B2는 NodeResourcesFit LeastAllocated에 CPU·메모리·nvidia.com/gpu를 같은 가중치로 포함한다. B2 파드의 affinity/분산 템플릿·시분할 replicas 전환, B3 vram-mib 광고·요청은 기존 역할 분담대로 평가·인프라 담당과 연동한다.
+`scheduler-baselines.yaml`은 Extender 없이 sched-b1·sched-b2·sched-b3를 제공한다. B1·B3는 기본 점수 설정이고 B2는 NodeResourcesFit LeastAllocated에 CPU·메모리·nvidia.com/gpu를 같은 가중치로 포함한다. B2 파드의 affinity/분산 템플릿·시분할 replicas 전환, B3 fdda.io/vram-mib 광고·요청은 기존 역할 분담대로 평가·인프라 담당과 연동한다.
 
 복구는 kube-scheduler 재시도를 사용하며 Extender는 직접 Bind를 재전송하지 않는다. P2는 점수 계산이 불가능한 후보를 Filter에서 제외하고 Bind에서도 재확인한다.

@@ -9,7 +9,7 @@
 ### 이 폴더에서 만드는 것
 Docker 안에 쿠버네티스 노드 3개(RTX 3070 8GB / RTX 3050 6GB / GTX 1050 Ti 4GB 흉내)를 만들고, 각 노드에 실제 클러스터와 같은 **GPU 라벨과 `nvidia.com/gpu` 자원**을 붙인다.
 
-| 노드 | 라벨 `nvidia.com/gpu.product` | `gpu.memory` | `nvidia.com/gpu` | `vram-mib` (B3용) |
+| 노드 | 라벨 `nvidia.com/gpu.product` | `gpu.memory` | `nvidia.com/gpu` | `fdda.io/vram-mib` (B3용) |
 |---|---|---|---|---|
 | agent-0 | `NVIDIA-GeForce-RTX-3070-SHARED` | 8192 | 4 | 7936 |
 | agent-1 | `NVIDIA-GeForce-RTX-3050-SHARED` | 6144 | 4 | 5888 |

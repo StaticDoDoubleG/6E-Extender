@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Patch or remove B3 extended resource (vram-mib) on GPU nodes
-# 키: 접두사 없는 vram-mib는 파드 requests에서 거부된다(2026-11-19 실측). 도메인 붙은 키를 인자로 넘길 것.
-# 값은 gpu.memory - 256 MiB (docs/extender-design.md 1장), 키는 Contracts의 vram-mib
+# Patch or remove B3 extended resource (fdda.io/vram-mib) on GPU nodes
+# 키: 접두사 없는 vram-mib는 파드 requests에서 거부되어(2026-11-19 실측) Contracts 키를 fdda.io/vram-mib로 정했다.
+# 값은 gpu.memory - 256 MiB (docs/extender-design.md 1장), 키는 Contracts의 fdda.io/vram-mib
 # Usage:
-#   ./patch-b3-vram.sh apply  [RESOURCE_KEY]   # default RESOURCE_KEY: vram-mib
+#   ./patch-b3-vram.sh apply  [RESOURCE_KEY]   # default RESOURCE_KEY: fdda.io/vram-mib
 #   ./patch-b3-vram.sh remove [RESOURCE_KEY]
 # 노드 3 이름이 바뀌면 NODE3 환경변수로 넘긴다: NODE3=<노드 이름> ./patch-b3-vram.sh apply
 set -euo pipefail
 
 ACTION="${1:-}"
-RES_KEY="${2:-vram-mib}"
+RES_KEY="${2:-fdda.io/vram-mib}"
 NODE3="${NODE3:-gpu-1050ti}"
 MARGIN_MIB=256
 # JSON Pointer escaping: '~' -> '~0', '/' -> '~1'
