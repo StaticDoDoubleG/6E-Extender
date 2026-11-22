@@ -16,13 +16,13 @@ PV·노드 디렉터리는 인프라의 [ledger-pv.yaml](../../Deploy/storage/le
 
 Extender와 초기화 Job은 다음 설정을 함께 사용한다.
 
-- 이미지 `ghcr.io/dowon03/gpu-extender@sha256:9e9c3aff76901ddd57b936aeba71ea0ae6fecddfb25ef7e26e12f2f7edb3605e`
+- 이미지 `ghcr.io/dowon03/gpu-extender@sha256:428305972b0551616ed4816e442600172d0b4e8d6b76f033b0a63156e374263e`
 - 저장 노드 `gpu-3070`, PVC `gpu-extender-ledger`
 - 실행 UID/GID 및 fsGroup `65532`
 - 이미지 다운로드 Secret `team-sched/gpu-extender-ghcr`
 - 장부 ID ConfigMap `team-sched/gpu-extender-ledger-settings`
 
-새 이미지를 배포할 때 두 파일의 `image:`를 같은 GHCR 다이제스트로 갱신하고 실험 메타데이터에도 기록한다. 현재 다이제스트는 11/21 정리본이며 race 테스트와 go vet를 통과했다. 검증 기록의 11/19 팀 배치·복구 결과는 당시 이미지로 수행한 이력이다. [검증 기록](../docs/VALIDATION.md)을 확인한다.
+새 이미지를 배포할 때 두 파일의 `image:`를 같은 GHCR 다이제스트로 갱신하고 실험 메타데이터에도 기록한다. 현재 다이제스트는 11/22 QPS 50·Burst 100 반영본이며 race 테스트와 go vet를 통과했다. 실제 클러스터 배포와 축소 S1 P1·P2의 Bind P95 재측정은 아직 수행하지 않았다. 검증 기록의 11/19 팀 배치·복구 결과는 당시 이미지로 수행한 이력이다. [검증 기록](../docs/VALIDATION.md)을 확인한다.
 
 ## 기존 설치의 통합 배포
 
