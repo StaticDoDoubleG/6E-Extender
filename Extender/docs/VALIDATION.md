@@ -369,6 +369,37 @@ Profiler와 같은 조건(파드마다 동시 요청 4개, 60초, n_predict 128,
 
 결과는 gpu-3050에 배치됐다. Prioritize 1회, 오류 0회였고 장부 3050은 2710 MiB(552+2158)였다. 노드별 점수는 로그에 남지 않으므로, 역전 여부는 위 프로파일 계산과 배치 결과로 판단했다. 1050ti에 실제로 넣었을 때의 TPOT는 측정하지 않았다. VRAM 사용률 동률 해소는 클러스터에서 재현하지 않았다.
 
+## 2026-11-22 실제 GPU 통합 검증 (축소 S1, ignorable:false, G9)
+
+관리자 PC에서 관리자 kubeconfig로 실행했다(docs/cluster-access.md). 코드는 main 689f1cc(축소 S1 --run-config 반영)다. 시작 상태는 B1(4/4/4), `fdda.io/vram-mib` 광고 없음, exp 파드 0개, 활성 장부 지표 행 없음, ready=1이다. 실행 전 gpu-extender Deployment의 이미지를 저장소 매니페스트의 `sha256:9e9c3aff…`로 교체했다. 기존 `8829a125…`에서 바꿨고, exp가 비어 있는 회차 사이에 교체했다. gpu-extender, scheduler-p1, scheduler-p2는 replicas 1로 올렸다.
+
+`real_gpu_reduced_s1.ps1`의 단계와 통과 기준을 그대로 차례로 실행했다. 회차 사이 장부 확인을 대화형 입력 대신 지표 조회로 했기 때문이다. 결과는 `Harness/outputs/real-reduced-s1-20261122184437`에 있다.
+
+| 단계 | 결과 |
+|---|---|
+| 사전 점검 | 통과(api_identity system:admin, GPU 슬롯 4/4/4, exp 0) |
+| 0.5B 단일 파드 | gpu-3050 Ready, /completion HTTP 200(51 ms), cleanup verified_absent |
+| P1 (sched-p1) | 7/7 Ready, oom_evidence.complete=true, cuda_oom=0, cleanup verified_absent. capacity 거절 노드 2회 |
+| P2 (sched-p2) | 7/7 Ready, oom_evidence.complete=true, cuda_oom=0, cleanup verified_absent |
+| 회차 후 장부 | 매 회차 뒤 활성 VRAM·장부 항목 지표 행 없음, storage_errors 0, lock_expirations 0 |
+
+### ignorable:false
+
+P1과 P2 사이에 gpu-extender를 replicas 0으로 내렸다. 이 상태에서 sched-p1으로 0.5B 파드 1개를 제출했다. 파드는 Pending으로 남았고, FailedScheduling 이벤트에는 `/p1/filter` connection refused가 기록됐다. 기본 노드로 우회 배치되지 않았다. Extender를 다시 올려 Ready가 된 뒤 8초 후 gpu-3050에 배치됐고, 다시 2.5초 뒤 Ready가 됐다. 이때 Filter 1회, Bind 1회가 기록됐다. 파드를 지운 뒤 활성 장부 행이 없음을 확인했다.
+
+### G9 처리 시간
+
+각 회차 전후의 `extender_processing_seconds` 히스토그램 차이로 계산했다. 버킷 상한값을 쓴 값이다. 재시작으로 카운터가 초기화되므로 P2는 재시작 후 기준값부터 계산했다.
+
+| 회차 | Filter P95 | Prioritize P95 | Bind P95 | Bind 분포 |
+|---|---|---|---|---|
+| P1 | ≤5 ms (n=7) | – | ≤1 s (n=7) | 5회 ≤25 ms, 2회 250 ms 초과·1 s 이하 |
+| P2 | ≤1 ms (n=7) | ≤1 ms (n=5) | ≤1 s (n=7) | 5회 ≤25 ms, 2회 250 ms 초과·1 s 이하 |
+
+Filter와 Prioritize는 G9 기준인 100 ms 이하다. Bind는 두 회차 모두 7회 중 2회가 250 ms를 넘었다. Bind 합계는 P1 1.207 s, P2 0.816 s이고, 이 2회의 평균은 각각 약 0.59 s, 0.40 s다. 따라서 P95 기준으로 Bind는 G9를 충족하지 못한다. 이 지표는 락 대기를 제외한 값이다. Filter의 락 대기 누적은 P1 0.397 s, P2 0.392 s였다. Bind 지연에는 API 서버 바인딩 호출과 장부 쓰기가 포함되며, 원인 분석은 Extender 담당 몫으로 남긴다.
+
+종료 후 exp 파드 0개를 확인했고, gpu-extender와 scheduler-p1·p2를 replicas 0으로 되돌렸다.
+
 ## 2026-11-22 API 클라이언트 처리량 설정 (issue #10)
 
 실제 GPU 축소 S1에서 보고된 Bind 지연에 대응해, API 클라이언트 생성 전에 QPS 50·Burst 100을 지정했다. Pod 조회와 Bind가 공유하는 client-go의 기본 요청 제한으로 연속 배치가 지연되는 것을 줄이기 위한 변경이다. 배치 판단, 예약·복구 절차와 동결된 v1 프로파일은 변경하지 않았다.
@@ -377,3 +408,16 @@ Profiler와 같은 조건(파드마다 동시 요청 4개, 60초, n_predict 128,
 Linux 컨테이너에서 전체 go test -race -p 1 -count=1 -timeout=10m ./...가 통과했고, Docker 엔진 재시작 후 단독으로 실행한 go vet -p 1 ./...도 종료 코드 0으로 통과했다.
 
 새 이미지 api-qps-20261122를 GHCR에 게시하고 실행 인자 출력을 확인했다. Extender와 최초 초기화 Job, 배포 안내의 이미지 참조를 ghcr.io/dowon03/gpu-extender@sha256:428305972b0551616ed4816e442600172d0b4e8d6b76f033b0a63156e374263e 로 갱신했다. 실제 클러스터 리소스는 변경하지 않았다.
+
+### 클러스터 적용과 재측정 (2026-11-22, 관리자 PC)
+
+적용 전 exp 파드 0개, 활성 장부 지표 행 없음, B1(4/4/4)이고 `fdda.io/vram-mib` 광고가 없음을 확인했다. 이 상태에서 Extender/deploy/extender.yaml만 적용했다. 차이는 이미지(`9e9c3aff…` → `42830597…`)와 replicas뿐이었다. 기존 장부와 ledger-id는 유지했고 ledger-init은 실행하지 않았다. 실행 중인 파드의 imageID가 새 다이제스트와 같고, 재기동 후 ready=1, storage_errors 0임을 확인했다. 이어 scheduler-p1·p2를 replicas 1로 올리고, 지난번과 같은 방식으로 축소 S1 P1·P2를 실행했다. 결과는 `Harness/outputs/real-reduced-s1-20261122204827`에 있다.
+
+| 회차 | 결과 | Bind P95 (n=7) | Bind 합계 | Filter P95 | Scheduled 간격 (1→7번째) |
+|---|---|---|---|---|---|
+| P1 | 7/7 Ready, cuda_oom 0, verified_absent | ≤25 ms | 0.133 s | ≤5 ms | 118 ms (약 20 ms 간격) |
+| P2 | 7/7 Ready, cuda_oom 0, verified_absent | ≤25 ms | 0.127 s | ≤1 ms | 122 ms (약 20 ms 간격) |
+
+P2의 Prioritize P95는 1 ms 이하(n=5)였다. P95는 회차 전후 `extender_processing_seconds` 히스토그램의 차이에서 버킷 상한값으로 구했다. 이전에는 7회 중 2회가 250 ms~1 s였는데, 이번에는 두 회차 모두 7회 전부 25 ms 버킷 안에 들어 G9 기준(100 ms 이하)을 충족했다. events.json의 Scheduled 시각을 보면, 이전에 6·7번째 파드가 +400 ms, +800~1200 ms에 배치되던 지연이 없어지고 7개가 거의 연속으로 배치됐다. 각 회차 뒤 활성 장부 행 없음, lock_expirations 0, storage_errors 0을 확인했다.
+
+종료 후 exp 파드 0개를 확인했고, gpu-extender와 scheduler-p1·p2를 replicas 0으로 되돌렸다.
