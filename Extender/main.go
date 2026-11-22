@@ -70,6 +70,9 @@ func execute(ctx context.Context, o options) error {
 	if err != nil {
 		return err
 	}
+	// Allow placement bursts without client-side throttling of Pod GET and Bind calls.
+	config.QPS = 50
+	config.Burst = 100
 	client, err := core.NewForConfig(config)
 	if err != nil {
 		return err
