@@ -128,8 +128,9 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
     try:
         if prepare:
             prepare(call, folder)
-        if (plan and plan.get("s1_matrix") and meta["backend"] == "real_gpu"
-                and meta["scenario"] == "S1" and meta["config"] in ("p1", "p2")):
+        if (plan and meta["backend"] == "real_gpu" and meta["config"] in ("p1", "p2")
+                and ((plan.get("s1_matrix") and meta["scenario"] == "S1")
+                     or (plan.get("s2_matrix") and meta["scenario"] == "S2"))):
             before_metrics = extender_metrics.snapshot(call, folder, "before")
         attempted = True
         scoped("create", "-f", str(manifest_path))

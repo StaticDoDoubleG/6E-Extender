@@ -8,6 +8,11 @@ from storage import timestamp
 from round_summary import gpu_set_from_plan
 
 
+def matrix_round(plan):
+    """Formal experiment rounds apply the B2 placement template and the B3 VRAM declaration."""
+    return bool(plan.get("s1_matrix") or plan.get("s2_matrix"))
+
+
 def deploy_s1(out, cluster, plan, *, run_id=None):
     if plan["scenario"] != "S1" or plan["rho"] is not None:
         raise ValueError("deploy-s1 requires scenario S1 and null rho")
@@ -24,7 +29,7 @@ def deploy_round(out, cluster, plan, workload=None, *, run_id=None):
         name = f"{run_id}-{index}"
         manifest = load_pod_template(Path(pod["template"]), namespace, name, plan["scheduler_name"])
         manifest["metadata"]["labels"]["harness-run"] = run_id
-        if (cluster.backend == "k3d" or plan.get("s1_matrix")) and plan["config"] == "b2":
+        if (cluster.backend == "k3d" or matrix_round(plan)) and plan["config"] == "b2":
             model = manifest["metadata"]["labels"]["model"]
             spec = manifest["spec"]
             spec.setdefault("topologySpreadConstraints", []).append(dict(
@@ -38,7 +43,7 @@ def deploy_round(out, cluster, plan, workload=None, *, run_id=None):
                     term.setdefault("matchExpressions", []).append(dict(
                         key="nvidia.com/gpu.product", operator="In", values=[
                             "NVIDIA-GeForce-RTX-3070-SHARED", "NVIDIA-GeForce-RTX-3050-SHARED"]))
-        if (cluster.backend == "k3d" or plan.get("s1_matrix")) and plan["config"] == "b3":
+        if (cluster.backend == "k3d" or matrix_round(plan)) and plan["config"] == "b3":
             server = next((c for c in manifest["spec"]["containers"] if c["name"] == "llama"), None)
             if server is None:
                 raise ValueError("The B3 model template requires a container named llama")

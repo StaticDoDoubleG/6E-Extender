@@ -196,6 +196,26 @@ python Harness/run_s1_matrix.py --run-config $Cfg --out $out --execute
 - **인프라 전환** — B2 전후에 `Deploy/scripts/switch-timeslicing-mode.sh b2|b1`, B3 전후에 `Deploy/scripts/patch-b3-vram.sh apply|remove`를 호출한다. 기본 방식에는 Bash, kubectl, Helm과 해당 변경 권한이 필요하다. 운영자가 별도의 비대화형 전환 프로그램을 제공하면 `--mode-hook <경로>`로 지정한다. 호출 인자는 `b2 b2`, `b2 b1`, `b3 apply`, `b3 remove`이며 성공 시 0을 반환해야 한다.
 - **판정** — 명시적인 GPU/VRAM 부족 또는 컨테이너 로그의 CUDA OOM으로 확인한 미배치는 메타에 `placement_outcome=observed_failure`로 남기고 다음 회차로 진행한다. 미측정 OOM은 빈칸으로 보존한다. 원인 불명 Pending, API·정리·장부 확인 오류는 중단한다.
 - **재개** — `s1-matrix/state.json`은 구성 완료와 복구할 모드를, `series/*.json`은 시도별 run_id를 보존한다. 강제 종료 뒤에는 남은 Pod·장부와 실행 중인 프로세스를 확인하고, 프로세스가 사라진 경우에만 해당 출력의 남은 `.harness.lock`을 정리한다. exp에 Pod가 남으면 모드 복구가 중단되므로 소유 회차의 Pod 정리를 확인한 뒤 재개한다. 최종 표는 같은 경로의 `summary.csv`다.
+## S2 본 실험 자동 실행
+
+S1 본 실험과 같은 환경(관리자 kubeconfig, 빈 exp, model-store, sched-*·gpu-extender 준비)에서 사용한다. 회차 경계 검사, B2·B3 모드 전환과 복구, `--mode-hook`·`--bash-path`, 재개 방식은 S1과 같다.
+
+```powershell
+$out = 'data/results/s2-matrix-01'
+
+# 클러스터 요청 없이 계획을 검사한다. 조건별 Pod 수와 총 요청률을 출력한다.
+python Harness/run_s2_matrix.py --out $out --run-config <관리자 설정 JSON>
+
+# 실제 실행. 같은 입력과 출력 경로로 다시 실행하면 완료 회차부터 건너뛴다.
+python Harness/run_s2_matrix.py --out $out --run-config <관리자 설정 JSON> --execute
+```
+
+- **행렬** — 구성마다 3 GPU 8 Pod의 ρ 0.3·0.6·0.9와 축소 2 GPU 7 Pod의 ρ 0.9를 시드 1~5로 실행한다(제안서 8.2절, 총 100회). 회차마다 워밍업 120초·측정 600초이며 부하 시간만 약 20시간이다. 일부만 시험할 때는 별도 출력 폴더와 `--configs`, `--seeds`를 지정한다.
+- **입력** — `round.s2.full.json`, `round.s2.reduced.json`. ρ는 실행기가 조건별로 덮어쓴다. 모델 서버 포트는 기본 8080(`--http-port`), RTT 보정은 `--rtt-targets`로 지정한다.
+- **배치 템플릿** — S1 본 실험과 같이 B2는 분산·3B 노드 제한, B3는 `fdda.io/vram-mib` 선언을 적용한다.
+- **Extender P95** — P1·P2 회차는 배포 전과 정리 후 `/metrics`를 저장하고 `extender_p95_ms`와 동사별 값(`extender_processing.by_verb`)을 기록한다. 부하 중에는 Filter·Bind 호출이 없으므로 값은 배치 구간의 처리 시간이다.
+- **판정** — 준비 대기 120초 안에 Ready가 되지 않은 Pod는 요청을 `not_running`으로 기록하고 측정을 진행한다. API·정리·장부 확인 오류는 중단한다. `util_max_min_ratio`는 이 실행기에서 계산하지 않으며 `raw/<run_id>/requests.jsonl`로 사후 계산한다.
+
 ### P1·P2 Filter 거부 사유에 대한 추가 사항
 
 Extender의 `FailedNodes[node]` 메시지 형식은 `[fdda:<code>] <설명>`으로 맞춘다. 제안하는 코드는 아래와 같다. 하네스는 스케줄러가 여러 노드 사유를 합친 `PodScheduled` 메시지에서도 대괄호 전체를 식별자로 읽는다.

@@ -31,14 +31,17 @@ def recover(out, cluster, run_id):
     return False
 
 
-def run_series(out, cluster, settings, name, configs, seeds, port=None, targets=None, *, s1_matrix=False, before_round=None):
+def run_series(out, cluster, settings, name, configs, seeds, port=None, targets=None, *, s1_matrix=False,
+               before_round=None, s2_matrix=False, rho=None):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", name):
         raise ValueError("Use 1..63 lowercase letters, digits and hyphens for --series-id")
     validate_seeds(seeds)
     if not configs or len(set(configs)) != len(configs) or set(configs) - set(CONFIGS):
         raise ValueError("Expected distinct experiment configurations")
     with output_lock(out / "series") as folder:
-        plans = [plan_round(cluster, settings, config_override=config, seed_override=seed, s1_matrix=s1_matrix)
+        # Only pass S2 matrix options when set so existing callers and fingerprints stay unchanged.
+        extra = {**({"s2_matrix": True} if s2_matrix else {}), **({"rho_override": rho} if rho is not None else {})}
+        plans = [plan_round(cluster, settings, config_override=config, seed_override=seed, s1_matrix=s1_matrix, **extra)
                  for config in configs for seed in seeds]
         scenario = plans[0]["scenario"]
         if scenario == "S2" and not port:

@@ -35,12 +35,15 @@ def profile_capacity(rows, gpus):
     return peaks, {m: groups["rtx3070", (m,)][m] for m in MODELS}
 
 
-def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_matrix=False):
+def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_matrix=False,
+               s2_matrix=False, rho_override=None):
     settings = read_json(path)
     if config_override is not None:
         settings['config'] = config_override
     if seed_override is not None:
         settings['seed'] = seed_override
+    if rho_override is not None:
+        settings['rho'] = rho_override
     config, scenario, seed = settings["config"], settings["scenario"], settings["seed"]
     validate_seeds([seed])
     if settings.get("backend", cluster.backend) != cluster.backend:
@@ -48,6 +51,8 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
     local_trial = cluster.backend == "k3d"
     if s1_matrix and (cluster.backend != "real_gpu" or scenario != "S1"):
         raise ValueError("S1 matrix measurement requires a real GPU S1 plan")
+    if s2_matrix and (cluster.backend != "real_gpu" or scenario != "S2"):
+        raise ValueError("S2 matrix measurement requires a real GPU S2 plan")
     if local_trial and settings.get("backend") != "k3d":
         raise ValueError("Local trials require explicit k3d round settings")
     if local_trial and scenario == "S2" and config not in ("p1", "p2"):
@@ -87,7 +92,7 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
                 pod["vram_mib"] = max(row["vram_mib"] for row in rows
                                       if row["model"] == model and row["ctx"] == 4096
                                       and not row["corunners"] and row["gpu"] in gpus)
-            if s1_matrix and config == "b3":
+            if (s1_matrix or s2_matrix) and config == "b3":
                 # The formal B3 declaration uses all GPU types and the 128 MiB margin.
                 pod["vram_mib"] = 128 + max(row["vram_mib"] for row in rows
                     if row["model"] == model and row["ctx"] == 4096 and not row["corunners"])
@@ -102,7 +107,8 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
         raise ValueError("S1 requires null rho")
     rates = request_rates(pods, solo, sum(peaks.values()), rho) if scenario == "S2" else {}
     return dict(execution="plan-only", **{**cluster.public_settings(), "scheduler_name": scheduler},
-                config=config, scenario=scenario, seed=seed, rho=rho, **({"s1_matrix": True} if s1_matrix else {}), warmup_s=warmup,
+                config=config, scenario=scenario, seed=seed, rho=rho, **({"s1_matrix": True} if s1_matrix else {}),
+                **({"s2_matrix": True} if s2_matrix else {}), warmup_s=warmup,
                 measure_s=measure, profile=str(profile), profile_sha256=file_hash(profile),
                 gpu_capacity_tok_s=peaks, capacity_tok_s=sum(peaks.values()), pods=pods,
                 requests_per_second=rates, **({"allowed_nodes": allowed_nodes} if allowed_nodes else {}))
