@@ -18,7 +18,7 @@ class S1MatrixTests(unittest.TestCase):
             patches.enter_context(patch("sys.argv", ["run_s1_matrix", "--out", tmp, "--execute"]))
             for name, result in [("load_run_config", cluster), ("empty_namespace", None),
                                  ("preflight", {"passed": True}), ("check_nodes", None),
-                                 ("ledger_clear", None), ("kubectl", "Bound")]:
+                                 ("ledger_clear", None), ("kubectl", "Bound"), ("find_bash", "test-bash")]:
                 patches.enter_context(patch.object(matrix, name, return_value=result))
             mode = patches.enter_context(patch.object(matrix, "switch"))
             series = patches.enter_context(patch.object(matrix, "run_series"))
@@ -26,6 +26,7 @@ class S1MatrixTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "API unavailable"):
                 matrix.main()
             self.assertEqual([c.args[1:3] for c in mode.call_args_list], [("b3", False), ("b3", True)])
+            self.assertTrue(all(c.args[-1] == "test-bash" for c in mode.call_args_list))
             self.assertEqual(read_json(out / "s1-matrix/state.json")["finished"], ["b1"])
             series.side_effect = None
             series.reset_mock()
@@ -35,6 +36,47 @@ class S1MatrixTests(unittest.TestCase):
             series.reset_mock()
             matrix.main()
             series.assert_not_called()
+
+    def test_missing_bash_fails_before_cluster_access_but_hook_bypasses_probe(self):
+        cluster = RunConfig("real_gpu", "capstone", "exp", "team-eval", Path("evaluation"))
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = ["matrix", "--out", tmp, "--execute", "--configs", "b1", "b3",
+                    "--bash-path", str(Path(tmp) / "missing-bash")]
+            with (patch("sys.argv", argv), patch.object(matrix, "load_run_config", return_value=cluster),
+                  patch.object(matrix, "preflight", side_effect=RuntimeError("reached preflight")) as check):
+                with self.assertRaisesRegex(ValueError, "Bash.*not found"):
+                    matrix.main()
+                check.assert_not_called()
+                argv[-2:] = ["--mode-hook", "existing-hook.bat"]
+                with patch.object(matrix, "find_bash") as find, self.assertRaisesRegex(RuntimeError, "reached"):
+                    matrix.main()
+                find.assert_not_called()
+
+    def test_windows_finds_git_bash_and_switch_uses_selected_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bash = Path(tmp) / "Git" / "bin" / "bash.exe"
+            bash.parent.mkdir(parents=True)
+            bash.touch()
+            with (patch.object(matrix.sys, "platform", "win32"), patch.dict(matrix.os.environ, ProgramW6432=tmp),
+                  patch.object(matrix.shutil, "which", return_value=None),
+                  patch.object(matrix.subprocess, "run") as run):
+                selected = matrix.find_bash(None)
+                self.assertEqual(selected, str(bash.resolve()))
+                self.assertEqual(run.call_args.args[0][0], selected)
+                with patch.object(matrix.subprocess, "check_output", return_value="capstone"):
+                    cluster = RunConfig("real_gpu", "capstone", "exp", "team-eval", bash.parent / "config")
+                    matrix.switch(cluster, "b3", True, None, selected)
+                cmd = run.call_args.args[0]
+                self.assertEqual((cmd[0], cmd[-1]), (selected, "remove"))
+
+    def test_explicit_bash_must_launch_successfully(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bash = Path(tmp) / "custom bash"
+            bash.touch()
+            with patch.object(matrix.subprocess, "run", side_effect=OSError("launch denied")) as run:
+                with self.assertRaisesRegex(ValueError, "Cannot start Bash"):
+                    matrix.find_bash(bash)
+                self.assertEqual(run.call_args.args[0][0], str(bash.resolve()))
 
     def test_unassigned_pod_requires_measured_reason(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -3,11 +3,12 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
+import shutil
 import subprocess
-import time
+import sys
 
 from core import CONFIGS, validate_seeds
+from extender_metrics import ledger_clear
 from kube_client import kubectl
 from preflight import preflight
 from round_plan import plan_round, plans_for_fingerprint
@@ -17,7 +18,6 @@ from storage import digest, file_hash, output_lock, read_json, write_json
 
 ROOT = Path(__file__).resolve().parent
 SETTINGS = (ROOT / "round.s1.full.json", ROOT / "round.s1.reduced.json")
-METRICS = "/api/v1/namespaces/team-sched/services/gpu-extender:http/proxy/metrics"
 MODES = {"b2": ("switch-timeslicing-mode.sh", "b2", "b1"),
          "b3": ("patch-b3-vram.sh", "apply", "remove")}
 SLOTS = {"gpu-3070": (4, 7936), "gpu-3050": (3, 5888), "gpu-1050ti": (2, 3840)}
@@ -26,21 +26,6 @@ SLOTS = {"gpu-3070": (4, 7936), "gpu-3050": (3, 5888), "gpu-1050ti": (2, 3840)}
 def empty_namespace(call):
     if call("-n", "exp", "get", "pods", "-o", "name"):
         raise ValueError("exp contains Pods. Inspect their ownership and cleanup before resuming.")
-
-
-def ledger_clear(call):
-    deadline = time.monotonic() + 60
-    while True:
-        metrics = call("get", "--raw", METRICS)
-        if "extender_ready 1" not in metrics.splitlines() or "extender_storage_errors_total " not in metrics:
-            raise ValueError("Extender metrics missing or extender not ready")
-        if not any(line.startswith("extender_ledger_entries") and
-                   not re.fullmatch(r'extender_ledger_entries\{state="[^"]+"\} 0', line)
-                   for line in metrics.splitlines()):
-            return
-        if time.monotonic() >= deadline:
-            raise ValueError("Active extender ledger entries remain. See Extender/docs/RECOVERY.md")
-        time.sleep(2)
 
 
 def check_nodes(call, config):
@@ -53,7 +38,30 @@ def check_nodes(call, config):
             raise ValueError(f"{name}: advertised resources do not match {config}: {limits}")
 
 
-def switch(cluster, config, restore, hook):
+def find_bash(explicit):
+    if explicit:
+        candidates = [explicit.expanduser()]
+    elif sys.platform == "win32":
+        roots = [Path(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles") or "C:/Program Files") / "Git"]
+        git = shutil.which("git")
+        if git:
+            roots.append(Path(git).resolve().parent.parent)
+        candidates = [root / "bin" / "bash.exe" for root in roots]
+    else:
+        bash = shutil.which("bash")
+        candidates = [Path(bash)] if bash else []
+    for candidate in candidates:
+        if candidate.is_file():
+            executable = str(candidate.resolve())
+            try:
+                subprocess.run([executable, "--noprofile", "--norc", "-c", "exit 0"], check=True, timeout=10)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ValueError(f"Cannot start Bash: {executable}. Set --bash-path or --mode-hook.") from exc
+            return executable
+    raise ValueError("Bash for B2/B3 mode switches not found. Set --bash-path or --mode-hook.")
+
+
+def switch(cluster, config, restore, hook, bash):
     script, enter, leave = MODES[config]
     action = leave if restore else enter
     env = dict(os.environ, KUBECONFIG=str(cluster.kubeconfig), HELM_KUBECONTEXT=cluster.context)
@@ -63,7 +71,7 @@ def switch(cluster, config, restore, hook):
         current = subprocess.check_output(["kubectl", "config", "current-context"], env=env, text=True).strip()
         if current != cluster.context:
             raise ValueError("Infrastructure scripts require the selected kubeconfig current-context to match capstone")
-        command = ["bash", str(ROOT.parent / "Deploy" / "scripts" / script), action]
+        command = [bash, (ROOT.parent / "Deploy" / "scripts" / script).as_posix(), action]
     subprocess.run(command, env=env, check=True, timeout=600)
 
 
@@ -74,7 +82,9 @@ def main():
     parser.add_argument("--configs", nargs="+", choices=CONFIGS, default=list(CONFIGS))
     parser.add_argument("--seeds", nargs="+", type=int, default=list(range(1, 6)))
     parser.add_argument("--execute", action="store_true", help="Submit Pods and perform required node mode changes")
-    parser.add_argument("--mode-hook", type=Path, help="Operator executable accepting CONFIG ACTION")
+    mode_options = parser.add_mutually_exclusive_group()
+    mode_options.add_argument("--mode-hook", type=Path, help="Operator executable accepting CONFIG ACTION")
+    mode_options.add_argument("--bash-path", type=Path, help="Bash executable for the B2/B3 infrastructure scripts")
     args = parser.parse_args()
     cluster = load_run_config(args.run_config)
     if (cluster.backend, cluster.context, cluster.experiment_namespace) != ("real_gpu", "capstone", "exp"):
@@ -101,6 +111,10 @@ def main():
         state = read_json(path) if path.exists() else dict(fingerprint=fingerprint, finished=[], mode=None)
         if state["fingerprint"] != fingerprint:
             raise ValueError("Inputs changed. Use a new output directory.")
+        bash = None
+        pending_modes = MODES.keys() & (set(args.configs) - set(state["finished"]))
+        if not args.mode_hook and (state["mode"] or pending_modes):
+            bash = find_bash(args.bash_path)
         write_json(path, state)
         report = preflight(cluster)
         if not report["passed"]:
@@ -109,7 +123,7 @@ def main():
             mode = state["mode"]
             if mode:
                 empty_namespace(call)
-                switch(cluster, mode, True, args.mode_hook)
+                switch(cluster, mode, True, args.mode_hook, bash)
                 check_nodes(call, "b1")
                 state["mode"] = None
                 write_json(path, state)
@@ -125,8 +139,6 @@ def main():
             def check_round():
                 empty_namespace(call)
                 check_nodes(call, config)
-                if config in ("p1", "p2"):
-                    ledger_clear(call)
 
             try:
                 if config in MODES:
@@ -134,7 +146,7 @@ def main():
                     check_nodes(call, "b1")
                     state["mode"] = config
                     write_json(path, state)
-                    switch(cluster, config, False, args.mode_hook)
+                    switch(cluster, config, False, args.mode_hook, bash)
                 for settings in SETTINGS:
                     name = f"{prefix}-{settings.stem.split('.')[-1]}-{config}"
                     run_series(out, cluster, settings, name, [config], args.seeds,
