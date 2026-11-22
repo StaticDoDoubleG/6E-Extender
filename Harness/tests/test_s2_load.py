@@ -41,8 +41,8 @@ class S2Tests(unittest.TestCase):
                 self.assertEqual(body["n_predict"], 256)
                 return dict(status="ok", ttft_ms=12, tpot_ms=2)
             with (patch("s2_load.arrival_trace", return_value=trace),
-                  patch("k3d_deploy.kubectl", side_effect=call),
-                  patch("k3d_deploy.time", **{"monotonic.side_effect": [0, 121]}),
+                  patch("pod_batch.kubectl", side_effect=call),
+                  patch("pod_batch.time", **{"monotonic.side_effect": [0, 121]}),
                   patch("s2_load.forward_pod", return_value=nullcontext(9000)),
                   patch("s2_load.completion", side_effect=complete)):
                 meta = run_s2(out, RunConfig("real_gpu", "ctx", "exp", "eval", None), plan, 8080)

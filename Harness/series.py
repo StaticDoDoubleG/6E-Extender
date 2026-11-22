@@ -4,8 +4,8 @@ import re
 from uuid import uuid4
 
 from core import CONFIGS, validate_seeds
-from k3d_smoke import delete_run_pods, kubectl
-from round_plan import plan_round
+from kube_client import delete_run_pods, kubectl
+from round_plan import plan_round, plans_for_fingerprint
 from round_summary import aggregate
 from s1_deploy import deploy_s1
 from s2_load import run_s2
@@ -31,14 +31,14 @@ def recover(out, cluster, run_id):
     return False
 
 
-def run_series(out, cluster, settings, name, configs, seeds, port=None, targets=None):
+def run_series(out, cluster, settings, name, configs, seeds, port=None, targets=None, *, s1_matrix=False, before_round=None):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", name):
         raise ValueError("Use 1..63 lowercase letters, digits and hyphens for --series-id")
     validate_seeds(seeds)
     if not configs or len(set(configs)) != len(configs) or set(configs) - set(CONFIGS):
         raise ValueError("Expected distinct experiment configurations")
     with output_lock(out / "series") as folder:
-        plans = [plan_round(cluster, settings, config_override=config, seed_override=seed)
+        plans = [plan_round(cluster, settings, config_override=config, seed_override=seed, s1_matrix=s1_matrix)
                  for config in configs for seed in seeds]
         scenario = plans[0]["scenario"]
         if scenario == "S2" and not port:
@@ -46,7 +46,7 @@ def run_series(out, cluster, settings, name, configs, seeds, port=None, targets=
         if scenario == "S1" and (port or targets):
             raise ValueError("HTTP and RTT options apply to S2")
         templates = {p["template"] for plan in plans for p in plan["pods"]}
-        fingerprint = digest(dict(plans=plans, port=port, targets=targets,
+        fingerprint = digest(dict(plans=plans_for_fingerprint(plans), port=port, targets=targets,
                                   kubeconfig=str(cluster.kubeconfig),
                                   templates={p: file_hash(Path(p)) for p in templates}))
         path = folder / (name + ".json")
@@ -58,6 +58,8 @@ def run_series(out, cluster, settings, name, configs, seeds, port=None, targets=
             attempts = state["rounds"].setdefault(key, [])
             if attempts and recover(out, cluster, attempts[-1]):
                 continue
+            if before_round:
+                before_round()
             run_id = scenario.lower() + "-" + uuid4().hex
             attempts.append(run_id)
             write_json(path, state)

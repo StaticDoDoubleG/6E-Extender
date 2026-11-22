@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import k3d_deploy as deploy
+import pod_batch
 from storage import read_json
 
 
@@ -18,9 +19,9 @@ class DeploymentTests(unittest.TestCase):
         self.pods = []
         self.fault = None
         for target, kwargs in (
-            ("wait_for_nodes", {}), ("kubectl", {"side_effect": self.call}),
+            ("k3d_deploy.wait_for_nodes", {}), ("pod_batch.kubectl", {"side_effect": self.call}),
         ):
-            mock = patch.object(deploy, target, **kwargs)
+            mock = patch(target, **kwargs)
             mock.start()
             self.addCleanup(mock.stop)
 
@@ -73,7 +74,7 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(measurements["pods_seen"], 8)
             self.assertEqual(measurements["pods_ready"], 7 if negative else 8)
             self.assertEqual(measurements["restarts"], None if negative else 0)
-            self.assertTrue(all(measurements[k] is None for k in deploy.PERFORMANCE_FIELDS))
+            self.assertTrue(all(measurements[k] is None for k in pod_batch.PERFORMANCE_FIELDS))
             events = read_json(self.out / "raw" / meta["run_id"] / "events.json")
             self.assertEqual(len(events), 8)
         self.assertEqual(len(list((self.out / "meta").glob("*.json"))), 2)
@@ -87,7 +88,7 @@ class DeploymentTests(unittest.TestCase):
         return meta
 
     def test_wrong_pending_reason_fails(self):
-        with patch.object(deploy.time, "monotonic", side_effect=[0, 121]):
+        with patch.object(pod_batch.time, "monotonic", side_effect=[0, 121]):
             meta = self.failed_run("wrong_reason")
         self.assertEqual(meta["measurements"]["pods_ready"], 7)
         self.assertEqual(meta["cleanup"], "verified_absent")

@@ -1,4 +1,4 @@
-"""Send one llama-server completion to a specific Pod through kubectl port-forward."""
+"""Forward a Pod port and measure streaming or non-streaming llama-server completions."""
 
 from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException

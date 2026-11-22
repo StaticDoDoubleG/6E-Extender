@@ -29,7 +29,7 @@ class RunConfigTests(unittest.TestCase):
             return main([command, "--run-config", str(self.settings), "--out", str(self.folder)])
 
     def test_cli_passes_connection_and_records_namespace_on_failure(self):
-        with patch("k3d_smoke.subprocess.run", side_effect=OSError("offline")) as run:
+        with patch("kube_client.subprocess.run", side_effect=OSError("offline")) as run:
             self.assertEqual(self.run_cli("k3d-deploy"), 1)
         self.assertEqual(run.call_args.args[0][:5],
                          ["kubectl", "--kubeconfig", str(self.credentials), "--context", "local-test"])
@@ -41,7 +41,7 @@ class RunConfigTests(unittest.TestCase):
 
     def test_remote_settings_validate_without_contacting_cluster(self):
         self.values["backend"] = "real_gpu"
-        with patch("k3d_smoke.subprocess.run") as run:
+        with patch("kube_client.subprocess.run") as run:
             self.assertEqual(self.run_cli("show-config"), 0)
             self.assertEqual(self.run_cli("k3d-smoke"), 1)
             self.credentials.unlink()

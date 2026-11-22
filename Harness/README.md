@@ -1,6 +1,6 @@
 # Harness: 평가 지시서
 
-[진행 상황 및 추후 구현 범위](PROGRESS.md) · [테스트 진행 및 명령 모음](TESTING.md) · [검증 기록](VALIDATION.md)
+[진행 상황 및 추후 구현 범위](PROGRESS.md) · [테스트 명령과 검증 범위](TESTING.md)
 
 - 담당: **조보연**
 - 질문·접속 문제: 최준원 (인프라) / 약속(Contracts) 변경은 관련 담당자 합의
