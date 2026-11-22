@@ -4,6 +4,7 @@ import json
 import re
 import time
 
+import extender_metrics
 from kube_client import delete_run_pods, kubectl
 from storage import read_json, timestamp, write_json
 
@@ -123,9 +124,13 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
 
     timed_out = False
     attempted = False
+    before_metrics = None
     try:
         if prepare:
             prepare(call, folder)
+        if (plan and plan.get("s1_matrix") and meta["backend"] == "real_gpu"
+                and meta["scenario"] == "S1" and meta["config"] in ("p1", "p2")):
+            before_metrics = extender_metrics.snapshot(call, folder, "before")
         attempted = True
         scoped("create", "-f", str(manifest_path))
         deadline = time.monotonic() + 120
@@ -170,6 +175,12 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
                 except (OSError, ValueError, KeyboardInterrupt) as exc:
                     meta["cleanup"] = "unverified"
                     meta["errors"].append(str(exc) or type(exc).__name__)
+        if before_metrics is not None and meta["cleanup"] == "verified_absent":
+            try:
+                after_metrics = extender_metrics.snapshot(call, folder, "after")
+                extender_metrics.record_processing(meta, before_metrics, after_metrics)
+            except (OSError, ValueError, KeyboardInterrupt) as exc:
+                meta["errors"].append(f"Extender end-of-round check failed: {exc}")
         if plan and plan.get("s1_matrix") and not meta["errors"]:
             try:
                 record_s1_outcome(folder, meta, timed_out)
