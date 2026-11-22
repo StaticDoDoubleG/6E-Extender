@@ -147,10 +147,23 @@ python Harness/harness.py aggregate --out $out
 
 ## 본 실험 전 통합 테스트
 
-WireGuard 연결 후 `capstone/exp` 사용 시간을 확보한다. 평가용 kubeconfig, 모델 파일이 있는 `exp/model-store`, `sched-p1`·`sched-p2`를 준비하고 저장소 루트에서 실행한다.
+WireGuard 연결 후 `capstone/exp` 사용 시간을 확보한다. 모델 파일이 있는 `exp/model-store`와 `sched-p1`·`sched-p2`를 준비한다.
+
+통합 스크립트는 `--run-config` 설정이 없으면 [run.remote.example.json](run.remote.example.json)을 읽어 Pod를 제출한다. 이 하네스 실행 설정의 `backend`는 `real_gpu`, `context`는 `capstone`, `experiment_namespace`는 `exp`다. `kubeconfig` 값은 인증 파일의 경로다.
+
+```json
+{
+  "backend": "real_gpu",
+  "context": "capstone",
+  "kubeconfig": "~/.kube/kubeconfig-*.yaml",
+  "harness_namespace": "team-eval",
+  "experiment_namespace": "exp"
+}
+```
 
 ```powershell
-.\Harness\tests\real_gpu_reduced_s1.ps1
+$cfg = Join-Path $env:USERPROFILE '.kube/run.*.json'
+.\Harness\tests\real_gpu_reduced_s1.ps1 --run-config $cfg
 ```
 
 | 순서 | 검증 범위와 통과 기준 |
@@ -163,22 +176,24 @@ WireGuard 연결 후 `capstone/exp` 사용 시간을 확보한다. 평가용 kub
 
 ## S1 본 실험 자동 실행
 
-축소 통합 점검을 통과하고 실험 시간 동안 `capstone/exp`와 GPU 노드를 예약한 뒤 사용한다. 평가 PC의 WireGuard 연결과 전원을 유지한다.
+축소 통합 점검을 통과하고 `capstone/exp`와 GPU 노드를 예약한 뒤 실행한다.
 
 ```powershell
+$cfg = Join-Path $env:USERPROFILE '.kube/run.*.json'
 $out = 'data/results/s1-matrix-01'
 
 # 클러스터 요청 없이 프로파일·템플릿으로 두 GPU 조건의 계획을 검사한다.
-python Harness/run_s1_matrix.py --out $out
+python Harness/run_s1_matrix.py --run-config $cfg --out $out
+if ($LASTEXITCODE -ne 0) { throw 'S1 계획 확인 실패' }
 
 # 실제 실행. 같은 입력과 출력 경로로 다시 실행하면 완료 회차부터 건너뛴다.
-python Harness/run_s1_matrix.py --out $out --execute
+python Harness/run_s1_matrix.py --run-config $Cfg --out $out --execute
 ```
 
 기본 행렬은 B1·B3·P1·P2·B2 순서로 각 구성마다 3 GPU 8 Pod와 2 GPU 7 Pod, 각각 시드 1~5를 실행한다. 일부만 시험할 때는 별도 출력 폴더와 `--configs b1 p1 p2 --seeds 1`처럼 대상을 지정한다.
 
-- **환경** — P1·P2는 평가 계정에서 `team-sched/gpu-extender`의 서비스 프록시 메트릭을 읽을 수 있어야 한다. 각 회차 경계에서 빈 exp, 노드 자원 광고량, P1·P2의 준비 상태와 활성 장부 점유 해제를 검사한다.
-- **인프라 전환** — B2 전후에 `Deploy/scripts/switch-timeslicing-mode.sh b2|b1`, B3 전후에 `Deploy/scripts/patch-b3-vram.sh apply|remove`를 호출한다. 기본 방식에는 Bash, kubectl, Helm과 해당 변경 권한이 필요하다. 스크립트가 쓰는 kubeconfig의 current-context는 capstone이어야 한다. 평가 계정으로 전환할 수 없으면 운영자가 제공한 비대화형 실행 파일을 `--mode-hook <경로>`로 지정한다. 호출 인자는 `b2 b2`, `b2 b1`, `b3 apply`, `b3 remove`이며 성공 시 0을 반환해야 한다.
+- **환경** — P1·P2는 본 실험 실행 계정에서 `team-sched/gpu-extender`의 서비스 프록시 메트릭을 읽을 수 있어야 한다. 각 회차 경계에서 빈 exp, 노드 자원 광고량, P1·P2의 준비 상태와 활성 장부 점유 해제를 검사한다.
+- **인프라 전환** — B2 전후에 `Deploy/scripts/switch-timeslicing-mode.sh b2|b1`, B3 전후에 `Deploy/scripts/patch-b3-vram.sh apply|remove`를 호출한다. 기본 방식에는 Bash, kubectl, Helm과 해당 변경 권한이 필요하다. 운영자가 별도의 비대화형 전환 프로그램을 제공하면 `--mode-hook <경로>`로 지정한다. 호출 인자는 `b2 b2`, `b2 b1`, `b3 apply`, `b3 remove`이며 성공 시 0을 반환해야 한다.
 - **판정** — 명시적인 GPU/VRAM 부족 또는 컨테이너 로그의 CUDA OOM으로 확인한 미배치는 메타에 `placement_outcome=observed_failure`로 남기고 다음 회차로 진행한다. 미측정 OOM은 빈칸으로 보존한다. 원인 불명 Pending, API·정리·장부 확인 오류는 중단한다.
 - **재개** — `s1-matrix/state.json`은 구성 완료와 복구할 모드를, `series/*.json`은 시도별 run_id를 보존한다. 강제 종료 뒤에는 남은 Pod·장부와 실행 중인 프로세스를 확인하고, 프로세스가 사라진 경우에만 해당 출력의 남은 `.harness.lock`을 정리한다. exp에 Pod가 남으면 모드 복구가 중단되므로 소유 회차의 Pod 정리를 확인한 뒤 재개한다. 최종 표는 같은 경로의 `summary.csv`다.
 ### P1·P2 Filter 거부 사유에 대한 추가 사항

@@ -1,15 +1,21 @@
 # Run from the evaluation PC with WireGuard connected and exp reserved for this test.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$cfg = Join-Path $root 'Harness/run.remote.example.json'
+if ($args.Count -gt 0) {
+    if ($args.Count -ne 2 -or $args[0] -ne '--run-config' -or [string]::IsNullOrWhiteSpace($args[1])) {
+        throw 'Usage: real_gpu_reduced_s1.ps1 [--run-config <path to run config JSON>]'
+    }
+    $cfg = (Resolve-Path -LiteralPath $args[1]).Path
+}
 Push-Location $root
 try {
     $cli = 'Harness/harness.py'
-    $cfg = 'Harness/run.remote.example.json'
     $settings = 'Harness/round.s1.reduced.json'
     $out = "Harness/outputs/real-reduced-s1-$([guid]::NewGuid().ToString('N'))"
     Write-Host "Output: $out"
 
-    $cluster = Get-Content -Raw $cfg | ConvertFrom-Json
+    $cluster = Get-Content -Raw -LiteralPath $cfg | ConvertFrom-Json
     if ($cluster.backend -ne 'real_gpu' -or $cluster.context -ne 'capstone' -or $cluster.experiment_namespace -ne 'exp') {
         throw 'Expected the real_gpu configuration for capstone/exp.'
     }
