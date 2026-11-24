@@ -14,7 +14,7 @@ from round_summary import aggregate
 from run_config import RunConfig
 from s1_deploy import render_round_pod
 from s2_load import run_s2
-from s3_load import run_s3, verify_release
+from s3_load import assess_g1, run_s3, verify_release
 from scenario_plan import b3_overflow_example, churn_trace
 from storage import read_json
 
@@ -124,6 +124,8 @@ class ScenarioTests(unittest.TestCase):
             self.assertFalse(cluster.pods)
             self.assertEqual(result["pods_planned"], 9)
             self.assertEqual(result["measurements"]["pods_ever_running"], 9)
+            self.assertEqual(result["g1"]["status"], "not_applicable")
+            self.assertEqual(result["g1"]["pods"][cluster.deleted[0]]["outcome"], "running_observed")
             folder = out / "raw/s3-test"
             report = read_json(folder / "oom/evidence.json")
             self.assertTrue(report["complete"])
@@ -151,6 +153,79 @@ class ScenarioTests(unittest.TestCase):
             r = verify_release(metrics, scoped, "harness-run=trial", a, meta, "gpu-3050",
                                {("rtx3050-6g", "model", 4096): 512})
         self.assertEqual(r["observed_mib"], 512)
+
+    def test_g1_distinguishes_failure_retirement_and_missing_evidence(self):
+        a = {"pods": [{"name": "initial"}], "events": [{"action": "create"}]}
+        meta = dict(config="p2", status="completed", planned_pods={"initial": {}, "new": {}},
+                    pods={n: {"uid": n, "phase": "Running"} for n in ("initial", "new")},
+                    ever_running={"initial": True, "new": True}, retired_pods={},
+                    oom_evidence={"complete": True}, measurements={"cuda_oom": 0})
+        records = {n: {"uid": n, "containers": {"llama": {"state": {"running": {}},
+                   "logs": {"current": {"matching_lines": []}}}}, "issues": []} for n in meta["pods"]}
+        self.assertEqual(assess_g1(a, meta, records)["status"], "passed")
+        meta["ever_running"]["initial"] = False
+        meta["retired_pods"]["initial"] = meta["pods"]["initial"]
+        meta["pods"]["initial"]["phase"] = "Pending"
+        records["initial"]["containers"]["llama"]["state"] = {"waiting": {"reason": "ContainerCreating"}}
+        meta["oom_evidence"]["complete"] = False
+        meta["measurements"]["cuda_oom"] = None
+        assessed = assess_g1(a, meta, records)
+        self.assertEqual(assessed["status"], "inconclusive")
+        self.assertEqual(assessed["pods"]["initial"]["outcome"], "deleted_before_running_observed")
+        del records["new"]
+        meta["ever_running"]["new"] = False
+        self.assertEqual(assess_g1(a, meta, records)["pods"]["new"]["outcome"], "insufficient_evidence")
+        meta["pods"]["initial"]["phase"] = "Failed"
+        records["initial"]["containers"]["llama"]["state"] = {
+            "terminated": {"reason": "ContainerCannotRun", "exitCode": 128}}
+        assessed = assess_g1(a, meta, records)
+        self.assertEqual(assessed["status"], "failed")
+        self.assertEqual(assessed["pods"]["initial"]["reason"], "ContainerCannotRun")
+        records["initial"]["uid"] = "different-instance"
+        self.assertEqual(assess_g1(a, meta, records)["status"], "inconclusive")
+
+    def test_g1_requires_all_planned_arrivals_and_complete_oom_evidence(self):
+        a = plan("s3", "p1")
+        meta = dict(config="p1", status="failed", planned_pods={}, pods={}, ever_running={},
+                    oom_evidence={}, measurements={"cuda_oom": None})
+        assessed = assess_g1(a, meta, {})
+        self.assertEqual(assessed["expected_pods"], 18)
+        self.assertEqual(assessed["status"], "inconclusive")
+        self.assertIn("incomplete_round", assessed["reasons"])
+        meta.update(status="completed", planned_pods={"one": {}}, pods={"one": {"uid": "one"}},
+                    ever_running={"one": True})
+        records = {"one": {"uid": "one", "containers": {"llama": {"state": {}, "logs": {
+            "previous": {"matching_lines": ["CUDA out of memory"]}}}}, "issues": ["missing current log"]}}
+        self.assertEqual(assess_g1(a, meta, records)["status"], "failed")
+
+    def test_s3_full_schedule_saves_passing_g1_for_18_pods(self):
+        a = plan("s3", "p1")
+        cluster = ClusterFixture()
+        boundaries = iter([metrics(bind=[0, 0, 0]), metrics(bind=[18, 18, 18])])
+
+        def kubectl(context, *args, **kwargs):
+            if args == ("get", "--raw", METRICS):
+                return next(boundaries)
+            if args[2] == "logs":
+                return "model loaded"
+            return cluster.call(context, *args, **kwargs)
+
+        with (tempfile.TemporaryDirectory() as tmp, patch("pod_batch.kubectl", kubectl),
+              patch("s3_load.time") as clock, patch("s3_load.dispatch", return_value={}),
+              patch("s3_load.forward_pod", return_value=nullcontext(9000)),
+              patch("s3_load.verify_release", return_value={})):
+            # Advance between planned events without spending 22 minutes waiting.
+            clock.monotonic.return_value = 0
+            def advance(seconds):
+                clock.monotonic.return_value += seconds
+            clock.sleep.side_effect = advance
+            run_s3(Path(tmp), CLUSTER, a, 8080, run_id="s3-full")
+            saved = read_json(Path(tmp) / "meta/s3-full.json")
+            self.assertEqual(saved["g1"]["status"], "passed")
+            self.assertEqual(saved["g1"]["expected_pods"], 18)
+            self.assertEqual(len(saved["g1"]["pods"]), 18)
+            self.assertEqual(len(cluster.deleted), 10)
+            self.assertEqual(saved["g1"]["reasons"], [])
 
 
     def test_series_checkpoint_and_extender_summary_for_both_scenarios(self):

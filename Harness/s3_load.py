@@ -18,6 +18,70 @@ from scenario_plan import choose_target, churn_trace
 from storage import read_json, write_json
 
 
+def startup_outcome(state, containers, running, ready, retired):
+    if running and ready:
+        return "running_observed", None
+    # Pending, image pull retries and a missing Ready observation alone are
+    # insufficient to establish a terminal startup failure.
+    for container in containers.values():
+        ended = container["state"].get("terminated", {})
+        reason = ended.get("reason")
+        if reason in ("ContainerCannotRun", "StartError"):
+            return "confirmed_start_failure", reason
+        if (not running and state.get("phase") == "Failed" and ended.get("exitCode", 0) != 0
+                and reason not in ("ContainerStatusUnknown", "Unknown")):
+            return "confirmed_start_failure", reason or f"exit {ended['exitCode']}"
+    if running:
+        return "running_observed", None
+    if retired and state.get("uid"):
+        return "deleted_before_running_observed", None
+    return "insufficient_evidence", None
+
+
+def assess_g1(plan, meta, records):
+    """Assess a single round using Pod identity, observed phase and pre-deletion evidence."""
+    expected = len(plan["pods"]) + sum(e["action"] == "create" for e in plan["events"])
+    outcomes = {}
+    observed_oom = 0
+    oom_complete = meta.get("oom_evidence", {}).get("complete") is True
+    for name in meta["planned_pods"]:
+        state = meta["pods"].get(name) or {}
+        evidence = records.get(name, {})
+        if not state.get("uid") or evidence.get("uid") != state["uid"]:
+            evidence = {}
+        containers = evidence.get("containers", {})
+        pod_oom_complete = bool(containers) and not evidence.get("issues")
+        oom_complete = oom_complete and pod_oom_complete
+        oom = sum(bool(log["matching_lines"]) for container in containers.values()
+                  for log in container["logs"].values())
+        observed_oom += oom
+        result, reason = startup_outcome(state, containers, meta["ever_running"].get(name, False),
+                                         meta.get("ever_ready", {}).get(name, False),
+                                         name in meta.get("retired_pods", {}))
+        outcomes[name] = dict(uid=state.get("uid"), outcome=result, reason=reason,
+                              oom_evidence_complete=pod_oom_complete,
+                              observed_cuda_oom_instances=oom if containers else None)
+
+    reasons = []
+    if observed_oom:
+        reasons.append("cuda_oom_observed")
+    if any(p["outcome"] == "confirmed_start_failure" for p in outcomes.values()):
+        reasons.append("confirmed_start_failure")
+    if meta["config"] not in ("p1", "p2"):
+        verdict = "not_applicable"
+    elif reasons:
+        verdict = "failed"
+    else:
+        if meta["status"] != "completed" or len(outcomes) != expected:
+            reasons.append("incomplete_round")
+        if not all(p["outcome"] == "running_observed" for p in outcomes.values()):
+            reasons.append("running_not_observed")
+        if not oom_complete or meta["measurements"].get("cuda_oom") != 0:
+            reasons.append("incomplete_oom_evidence")
+        verdict = "inconclusive" if reasons else "passed"
+    return dict(status=verdict, reasons=reasons, expected_pods=expected, pods=outcomes)
+
+
 def merge_retired_evidence(folder, meta):
     path = folder / "oom/evidence.json"
     report = read_json(path)

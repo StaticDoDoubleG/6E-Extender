@@ -227,6 +227,17 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
             except (OSError, ValueError, KeyError) as exc:
                 meta["errors"].append(f"Cannot classify S1 observation: {exc}")
         meta.update(status="failed" if meta["errors"] else "completed", finished_at=timestamp())
+        if meta.get("scenario") == "S3":
+            from s3_load import assess_g1
+            # The final snapshot may be missing even though a deleted Pod's
+            # logs and terminal state have already been written successfully.
+            for name, relative in meta.get("retired_evidence", {}).items():
+                if name not in records:
+                    try:
+                        records[name] = read_json(folder / relative)["pods"][name]
+                    except (OSError, ValueError, KeyError) as exc:
+                        records[name] = {"issues": [str(exc)]}
+            meta["g1"] = assess_g1(plan, meta, records)
         write_json(meta_path, meta)
     if meta["errors"]:
         raise ValueError(f"{meta_path}: " + " | ".join(meta["errors"]))

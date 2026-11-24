@@ -247,6 +247,7 @@ python Harness/run_s5_matrix.py --execute --run-config $cfg --rtt-targets $rtt -
 
 - **S3**는 S1 전체 구성 8개로 시작한다. 120초 워밍업 이후 평균 60초 지수 간격으로 삭제와 생성을 번갈아 10회씩 수행한다. 생성 모델은 S1 모델 목록을 시드별로 섞어 한 묶음씩 뽑는다. 마지막 이벤트 뒤 한 평균 간격을 더 관측한다. `plan.json`의 목표 시각과 `lifecycle.json`의 실제 변경 시각을 대조한다. 실제 구성 변경 때마다 ρ 0.6 요청률을 재분배하고 준비되지 않은 대상 요청도 분모에 포함한다.
 - **배치·OOM**은 `meta/<run_id>.json`의 `pods`, `ever_running`, `ever_ready`, `oom_evidence`와 `raw/<run_id>/oom/evidence.json`에서 확인한다. S3 삭제 전 상태·이벤트·로그는 `event-*/`에 보존된다. P1·P2에서 배정된 파드를 삭제하면 해당 노드의 남은 파드 프로파일 합과 Extender 장부의 MiB가 일치하는지 확인한다. S3 CSV의 `pods_running`은 회차 중 한 번이라도 Running으로 관찰된 고유 파드 수다. 정확한 OOM 수는 증거가 완전할 때만 기록한다.
+- **S3의 G1 판정**은 회차 메타의 `g1.status`와 `g1.reasons`에서 확인한다. P1·P2에서 확인된 시작 실패 또는 CUDA OOM이 있으면 `failed`, 계획한 모든 Pod의 Running과 완전한 OOM 0건을 확인하면 완료 회차에 `passed`를 기록한다. 나머지는 `inconclusive`, B1·B2·B3는 `not_applicable`이다. `g1.pods`에서 Pod별 UID, 시작 결과, OOM 증거의 완전성을 확인한다. `deleted_before_running_observed`는 예정된 삭제 전까지 Running을 관측하지 못한 경우다. 재개는 기존 실행·정리 상태를 기준으로 하므로 재측정할 때는 새 출력 경로를 사용한다.
 - **S5**는 3B의 모델 서버 인자만 32K로 설정한다. B3 자원 요청과 제한은 계속 4K 단독 최대 VRAM + 128 MiB다. `plan.json`의 `b3_overflow_example`은 사전 계산이고, 회차 메타의 `observed_b3_placement`는 실제 배정 노드에 같은 프로파일을 적용한 결과다. G3의 관측 근거는 컨테이너 로그에서 확인한다.
 - **부하·정리**는 `requests.jsonl`의 측정 구간, 실제 파드 이름·노드·RTT·TTFT·TPOT·요청 상태, 회차 메타의 `cleanup=verified_absent`를 확인한다. 성공 응답이 토큰 수를 제공하면 `generated_tokens`에 기록한다. P1·P2는 전후 `.prom`, 동사별 P95, CSV를 대조한다. G5 비교에는 B2·P2의 동일 시드 측정 결과를 사용한다.
 
