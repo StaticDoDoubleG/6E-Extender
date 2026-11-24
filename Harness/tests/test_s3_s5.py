@@ -1,0 +1,182 @@
+from contextlib import nullcontext
+import csv
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from extender_metrics import METRICS
+from series import run_series
+from test_extender_metrics import metrics
+from round_plan import plan_round
+from round_summary import aggregate
+from run_config import RunConfig
+from s1_deploy import render_round_pod
+from s2_load import run_s2
+from s3_load import run_s3, verify_release
+from scenario_plan import b3_overflow_example, churn_trace
+from storage import read_json
+
+ROOT = Path(__file__).resolve().parents[1]
+CLUSTER = RunConfig("real_gpu", "capstone", "exp", "team-eval", None)
+
+
+def plan(scenario, config, seed=1):
+    return plan_round(CLUSTER, ROOT / f"round.{scenario}.full.json", config_override=config, seed_override=seed)
+
+
+class ClusterFixture:
+    def __init__(self):
+        self.pods = {}
+        self.deleted = []
+
+    def call(self, context, nsflag, namespace, verb, resource, *args, **kwargs):
+        if verb == "create":
+            doc = read_json(Path(args[0]))
+            for pod in doc.get("items", [doc]):
+                name = pod["metadata"]["name"]
+                pod["metadata"]["uid"] = name
+                pod["spec"]["nodeName"] = "gpu-3050"
+                pod["status"] = dict(phase="Running", conditions=[dict(type="Ready", status="True")],
+                                     containerStatuses=[dict(name="llama", restartCount=0, state={"running": {}})])
+                self.pods[name] = pod
+        elif verb == "logs":
+            return "CUDA_ERROR_OUT_OF_MEMORY" if resource.endswith("-1") else "model loaded"
+        elif verb == "get" and resource == "events":
+            return '{"items":[]}'
+        elif verb == "get" and resource == "pod":
+            return json.dumps(self.pods[args[0]])
+        elif verb == "get" and args[-1] == "json":
+            return json.dumps(dict(items=list(self.pods.values())))
+        elif verb == "delete" and resource == "pod":
+            self.deleted.append(args[0])
+            del self.pods[args[0]]
+        elif verb == "delete":
+            self.pods.clear()
+        return ""
+
+
+class ScenarioTests(unittest.TestCase):
+    def test_churn_schedule_and_requests(self):
+        a = plan("s3", "b1")
+        b = plan("s3", "p2")
+        self.assertEqual(a["events"], b["events"])
+        self.assertNotEqual(a["events"], plan("s3", "b1", 2)["events"])
+        active = {p["name"] for p in a["pods"]}
+        self.assertEqual(len(a["events"]), 20)
+        previous = a["warmup_s"]
+        for e in a["events"]:
+            self.assertGreater(e["at_s"], previous)
+            previous = e["at_s"]
+            if e["action"] == "delete":
+                active.remove(e["pod"]["name"])
+            else:
+                self.assertNotIn(e["pod"]["name"], active)
+                active.add(e["pod"]["name"])
+            self.assertEqual(active, set(e["requests_per_second"]))
+            self.assertAlmostEqual(sum(e["requests_per_second"].values()), a["capacity_tok_s"] * .6 / 256)
+        self.assertEqual(churn_trace(a), churn_trace(b))
+
+    def test_s5_submitted_context_and_declaration(self):
+        a = plan("s5", "b3")
+        s2 = plan_round(CLUSTER, ROOT / "round.s2.full.json", config_override="b3", s2_matrix=True)
+        self.assertTrue(a["b3_overflow_example"]["overflow_mib"])
+        for pod, original in zip(a["pods"], s2["pods"]):
+            doc = render_round_pod(CLUSTER, a, pod, "trial", "trial-1")
+            container = doc["spec"]["containers"][0]
+            self.assertEqual(container["args"][container["args"].index("-c") + 1],
+                             "32768" if pod["model"] == "qwen2.5-3b" else "4096")
+            for field in ("requests", "limits"):
+                self.assertEqual(int(container["resources"][field]["fdda.io/vram-mib"]), original["vram_mib"])
+            pod["profile_vram_mib"] = dict.fromkeys(a["allowed_nodes"], 1)
+        with self.assertRaisesRegex(ValueError, "No B3-admissible"):
+            b3_overflow_example(a, read_json(Path(a["profile"])))
+
+    def test_s5_evidence_and_summary(self):
+        a = plan("s5", "b3")
+        a.update(warmup_s=0, measure_s=.001)
+        cluster = ClusterFixture()
+        with tempfile.TemporaryDirectory() as tmp, patch("pod_batch.kubectl", cluster.call), patch(
+                "s2_load.forward_pod", return_value=nullcontext(9000)):
+            out = Path(tmp)
+            result = run_s2(out, CLUSTER, a, 8080, run_id="s5-test")
+            self.assertEqual(result["measurements"]["cuda_oom"], 1)
+            self.assertEqual(result["cleanup"], "verified_absent")
+            self.assertEqual(result["observed_b3_placement"]["unassigned"], [])
+            self.assertEqual(aggregate(out)["total"], 1)
+
+    def test_s3_deleted_pods_survive_cleanup_and_aggregation(self):
+        a = plan("s3", "b1")
+        # Exercise one removal and replacement at real entry points in under two seconds.
+        a["events"] = a["events"][:2]
+        a["events"][0]["at_s"], a["events"][1]["at_s"] = 0, .03
+        a.update(warmup_s=0, measure_s=1.2)
+        trace = [dict(at_s=.4, route_quantile=.99, input_tokens=128, output_tokens=256)]
+        cluster = ClusterFixture()
+        with tempfile.TemporaryDirectory() as tmp, patch("pod_batch.kubectl", cluster.call), patch(
+                "s3_load.forward_pod", return_value=nullcontext(9000)), patch(
+                "s3_load.churn_trace", return_value=trace), patch(
+                "s2_load.completion", return_value=dict(status="ok", ttft_ms=3, tpot_ms=4)):
+            out = Path(tmp)
+            result = run_s3(out, CLUSTER, a, 8080, run_id="s3-test")
+            self.assertEqual(result["cleanup"], "verified_absent")
+            self.assertFalse(cluster.pods)
+            self.assertEqual(result["pods_planned"], 9)
+            self.assertEqual(result["measurements"]["pods_ever_running"], 9)
+            folder = out / "raw/s3-test"
+            report = read_json(folder / "oom/evidence.json")
+            self.assertTrue(report["complete"])
+            self.assertEqual(len(report["pods"]), 9)
+            self.assertEqual(len(read_json(folder / "pods.json")), 9)
+            self.assertEqual(report["observed_cuda_oom_instances"], 1)
+            retired = report["pods"][cluster.deleted[0]]
+            log = retired["containers"]["llama"]["logs"]["current"]["file"]
+            self.assertTrue((folder / "oom" / log).is_file())
+            self.assertEqual(len(read_json(folder / "lifecycle.json")), 2)
+            request = json.loads((folder / "requests.jsonl").read_text())
+            self.assertEqual(request["actual_pod"], "s3-test-arrival-2")
+            self.assertEqual(request["node"], "gpu-3050")
+            self.assertEqual(aggregate(out)["total"], 1)
+
+    def test_release_waits_for_surviving_usage(self):
+        a = plan("s3", "p1")
+        snapshots = iter([1200, 512])
+        def metrics(*args):
+            return f'extender_ready 1\nextender_ledger_vram_mib{{node="gpu-3050"}} {next(snapshots)}'
+        def scoped(*args):
+            return json.dumps(dict(items=[dict(metadata=dict(name="other"), spec=dict(nodeName="gpu-3050"))]))
+        meta = {"planned_pods": {"other": {"model": "model", "ctx": 4096}}}
+        with patch("s3_load.time.sleep"):
+            r = verify_release(metrics, scoped, "harness-run=trial", a, meta, "gpu-3050",
+                               {("rtx3050-6g", "model", 4096): 512})
+        self.assertEqual(r["observed_mib"], 512)
+
+
+    def test_series_checkpoint_and_extender_summary_for_both_scenarios(self):
+        for scenario, config in (("s3", "p1"), ("s5", "p2")):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                cluster = ClusterFixture()
+                a = plan(scenario, config)
+                a.update(warmup_s=0, measure_s=.001, events=[])
+                boundaries = iter([metrics(bind=[0, 0, 0]), metrics(bind=[4, 4, 4])])
+
+                def kubectl(context, *args, **kwargs):
+                    if args == ("get", "--raw", METRICS):
+                        return next(boundaries)
+                    return cluster.call(context, *args, **kwargs)
+
+                args = (out, CLUSTER, ROOT / f"round.{scenario}.full.json", "pilot", [config], [1], 8080)
+                with (patch("series.plan_round", return_value=a), patch("pod_batch.kubectl", kubectl),
+                      patch("s2_load.forward_pod", return_value=nullcontext(9000)),
+                      patch("s3_load.forward_pod", return_value=nullcontext(9000))):
+                    run_series(*args)
+                    run_series(*args)
+                state = read_json(out / "series/pilot.json")
+                self.assertEqual(len(state["rounds"][f"{config}-seed-1"]), 1)
+                with (out / "summary.csv").open() as f:
+                    rows = list(csv.DictReader(f))
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["scenario"], scenario.upper())
+                self.assertGreater(float(rows[0]["extender_p95_ms"]), 0)

@@ -44,8 +44,8 @@ def run_series(out, cluster, settings, name, configs, seeds, port=None, targets=
         plans = [plan_round(cluster, settings, config_override=config, seed_override=seed, s1_matrix=s1_matrix, **extra)
                  for config in configs for seed in seeds]
         scenario = plans[0]["scenario"]
-        if scenario == "S2" and not port:
-            raise ValueError("S2 series requires --http-port")
+        if scenario != "S1" and not port:
+            raise ValueError(f"{scenario} series requires --http-port")
         if scenario == "S1" and (port or targets):
             raise ValueError("HTTP and RTT options apply to S2")
         templates = {p["template"] for plan in plans for p in plan["pods"]}
@@ -68,6 +68,9 @@ def run_series(out, cluster, settings, name, configs, seeds, port=None, targets=
             write_json(path, state)
             if scenario == "S1":
                 result = deploy_s1(out, cluster, plan, run_id=run_id)
+            elif scenario == "S3":
+                from s3_load import run_s3
+                result = run_s3(out, cluster, plan, port, targets, run_id=run_id)
             else:
                 result = run_s2(out, cluster, plan, port, targets, run_id=run_id)
             if result["status"] != "completed" or result["cleanup"] != "verified_absent":

@@ -23,10 +23,11 @@ def series_name(prefix, settings, rho, config):
     return f"{prefix}-{settings.stem.split('.')[-1]}-rho{round(rho * 10):02d}-{config}"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(scenario="S2"):
+    conditions = CONDITIONS if scenario == "S2" else ((ROOT / f"round.{scenario.lower()}.full.json", 0.6),)
+    parser = argparse.ArgumentParser(description=f"Plan or execute the {scenario} load matrix")
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--run-config", type=Path, default=ROOT / "run.remote.example.json")
+    parser.add_argument("--run-config", type=Path, default=None)
     parser.add_argument("--configs", nargs="+", choices=CONFIGS, default=list(CONFIGS))
     parser.add_argument("--seeds", nargs="+", type=int, default=list(range(1, 6)))
     parser.add_argument("--http-port", type=int, default=8080, help="Model server port in the Pod template")
@@ -36,7 +37,11 @@ def main():
     mode_options.add_argument("--mode-hook", type=Path, help="Operator executable accepting CONFIG ACTION")
     mode_options.add_argument("--bash-path", type=Path, help="Bash executable for the B2/B3 infrastructure scripts")
     args = parser.parse_args()
-    cluster = load_run_config(args.run_config)
+    if not args.execute and not args.run_config and scenario != "S2":
+        from run_config import RunConfig
+        cluster = RunConfig("real_gpu", "capstone", "exp", "team-eval", None)
+    else:
+        cluster = load_run_config(args.run_config or ROOT / "run.remote.example.json")
     if (cluster.backend, cluster.context, cluster.experiment_namespace) != ("real_gpu", "capstone", "exp"):
         raise ValueError("Expected real_gpu on capstone/exp")
     validate_seeds(args.seeds)
@@ -46,18 +51,30 @@ def main():
         targets = load_targets(args.rtt_targets)
     if len(set(args.configs)) != len(args.configs):
         raise ValueError("Duplicate configuration")
-    plans = [plan_round(cluster, path, config_override=config, seed_override=seed, s2_matrix=True, rho_override=rho)
-             for config in args.configs for path, rho in CONDITIONS for seed in args.seeds]
+    plans = [plan_round(cluster, path, config_override=config, seed_override=seed, s2_matrix=scenario == "S2", rho_override=rho)
+             for config in args.configs for path, rho in conditions for seed in args.seeds]
     hours = sum(p["warmup_s"] + p["measure_s"] for p in plans) / 3600
-    print(f"S2: {len(plans)} rounds, configs={args.configs}, seeds={args.seeds}, "
+    print(f"{scenario}: {len(plans)} rounds, configs={args.configs}, seeds={args.seeds}, "
           f"load time {hours:.1f} h excluding deployment, output={args.out}", flush=True)
-    for path, rho in CONDITIONS:
-        sample = next(p for p in plans if p["rho"] == rho and len(p["gpu_capacity_tok_s"]) == (3 if path == FULL else 2))
+    for path, rho in conditions:
+        sample = next(p for p in plans if p["rho"] == rho and len(p["gpu_capacity_tok_s"]) == (2 if path == REDUCED else 3))
         total = sum(sample["requests_per_second"].values())
         print(f"  {path.stem} rho={rho}: {len(sample['pods'])} Pods, {total:.2f} req/s", flush=True)
+    if scenario == "S3":
+        for p in plans[:len(args.seeds)]:
+            print(f"  seed={p['seed']} events={len(p['events'])} "
+                  f"last event={p['events'][-1]['at_s']:.1f}s; "
+                  + " ".join(f"{e['at_s']:.0f}s/{e['action']}/{e['pod']['name']}" for e in p["events"]))
+    if scenario == "S5":
+        print("  lifecycle events=0 (static placement)")
+        example = plans[0]["b3_overflow_example"]
+        print(f"  B3 feasible placement, predicted overflow: {example}")
     templates = {pod["template"] for plan in plans for pod in plan["pods"]}
     fingerprint = digest([plans_for_fingerprint(plans), str(cluster.kubeconfig), args.http_port, targets,
                           {p: file_hash(Path(p)) for p in templates}])
+    if scenario in ("S3", "S5"):
+        from s2_load import concurrency_limit
+        fingerprint = digest([fingerprint, concurrency_limit()])
     if not args.execute:
         return
 
@@ -65,7 +82,7 @@ def main():
         return kubectl(cluster.context, *args, kubeconfig=cluster.kubeconfig)
 
     out = args.out.resolve()
-    prefix = "s2-matrix"
+    prefix = scenario.lower() + "-matrix"
     with output_lock(out / prefix) as folder:
         path = folder / "state.json"
         state = read_json(path) if path.exists() else dict(fingerprint=fingerprint, finished=[], mode=None)
@@ -109,10 +126,10 @@ def main():
                     state["mode"] = config
                     write_json(path, state)
                     switch(cluster, config, False, args.mode_hook, bash)
-                for settings, rho in CONDITIONS:
+                for settings, rho in conditions:
                     run_series(out, cluster, settings, series_name(prefix, settings, rho, config), [config],
                                args.seeds, args.http_port, targets,
-                               before_round=check_round, s2_matrix=True, rho=rho)
+                               before_round=check_round, s2_matrix=scenario == "S2", rho=rho)
                     check_round()
             finally:
                 restore()
@@ -121,8 +138,12 @@ def main():
         print(f"Completed {len(plans)} rounds: {out / 'summary.csv'}")
 
 
-if __name__ == "__main__":
+def matrix_cli(scenario):
     try:
-        main()
+        main(scenario)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         raise SystemExit(str(exc))
+
+
+if __name__ == "__main__":
+    matrix_cli("S2")

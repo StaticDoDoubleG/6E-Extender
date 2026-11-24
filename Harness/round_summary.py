@@ -6,7 +6,7 @@ from storage import output_lock, read_json, write_csv
 FIELDS = ("run_id", "config", "scenario", "seed", "rho", "gpu_set", "pods_planned",
           "pods_running", "cuda_oom", "restarts", "requests", "slo_violation_rate",
           "ttft_p95_ms", "tpot_p95_ms", "util_max_min_ratio", "extender_p95_ms")
-SCENARIOS = {"s1_deployment": "S1", "s2_load": "S2"}
+SCENARIOS = {"s1_deployment": "S1", "s2_load": "S2", "s3_load": "S3", "s5_load": "S5"}
 
 
 def gpu_set_from_plan(plan):
@@ -27,6 +27,8 @@ def summary_row(out, path, meta):
     row = {key: meta[key] for key in ("run_id", "config", "scenario", "seed", "rho", "pods_planned")}
     row["gpu_set"] = gpu_set
     row.update({key: meta["measurements"].get(key) for key in FIELDS[7:]})
+    if row["scenario"] == "S3":
+        row["pods_running"] = meta["measurements"]["pods_ever_running"]
     if row["scenario"] == "S1":
         for key in ("rho", "requests", "slo_violation_rate", "ttft_p95_ms", "tpot_p95_ms"):
             row[key] = None

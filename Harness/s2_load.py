@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 import json
+import os
 import random
 import time
 
@@ -12,7 +13,15 @@ from s1_deploy import deploy_round
 from storage import write_json
 
 
-def dispatch(plan, trace, endpoints, folder, workers=64):
+def concurrency_limit():
+    workers = int(os.environ.get("HARNESS_LOAD_WORKERS", "64"))
+    if workers < 1:
+        raise ValueError("HARNESS_LOAD_WORKERS must be positive")
+    return workers
+
+
+def dispatch(plan, trace, endpoints, folder, workers=None, *, start=None, stop=None, nodes=None, select_pod=None):
+    workers = concurrency_limit() if workers is None else workers
     measured = []
     pending = {}
     duration = plan["warmup_s"] + plan["measure_s"]
@@ -41,17 +50,25 @@ def dispatch(plan, trace, endpoints, folder, workers=64):
                 result = dict(status="failed", error=str(exc))
             record(row, result)
 
-        start = time.monotonic()
+        start = time.monotonic() if start is None else start
         for index, event in enumerate(trace):
-            time.sleep(max(0, start + event["at_s"] - time.monotonic()))
+            delay = max(0, start + event["at_s"] - time.monotonic())
+            if stop is None:
+                time.sleep(delay)
+            elif stop.wait(delay):
+                break
             for future in list(pending):
                 if future.done():
                     finish(future)
+            if select_pod is not None:
+                event = dict(event, pod=select_pod(event))
             name, port, rtt, failure = endpoints[event["pod"]]
             row = dict(event, request_id=index, actual_pod=name,
                        stage="warmup" if event["at_s"] < plan["warmup_s"] else "measure",
                        sent_at_s=None, http_status=None, elapsed_ms=None, ttft_raw_ms=None,
                        ttft_ms=None, tpot_ms=None, rtt_median_ms=rtt)
+            if nodes is not None:
+                row["node"] = nodes.get(name)
             if failure:
                 record(row, failure)
             elif len(pending) >= workers:
@@ -60,7 +77,11 @@ def dispatch(plan, trace, endpoints, folder, workers=64):
                 pending[pool.submit(send, event, port, rtt, index)] = row
         for future in as_completed(pending):
             finish(future)
-        time.sleep(max(0, start + duration - time.monotonic()))
+        delay = max(0, start + duration - time.monotonic())
+        if stop is None:
+            time.sleep(delay)
+        else:
+            stop.wait(delay)
     summary = request_summary(measured)
     # Missing latency for a successful request leaves the overall violation rate unknown.
     if any(r["status"] == "ok" and (r["ttft_ms"] is None or r["tpot_ms"] is None) for r in measured):
@@ -70,8 +91,8 @@ def dispatch(plan, trace, endpoints, folder, workers=64):
 
 
 def run_s2(out, cluster, plan, port, targets=None, *, run_id=None):
-    if plan["scenario"] != "S2":
-        raise ValueError("run-s2 requires an S2 plan")
+    if plan["scenario"] not in ("S2", "S5"):
+        raise ValueError("Static load requires an S2 or S5 plan")
     trace = arrival_trace(plan["pods"], plan["requests_per_second"], plan["seed"],
                           plan["warmup_s"] + plan["measure_s"])
 
@@ -96,5 +117,6 @@ def run_s2(out, cluster, plan, port, targets=None, *, run_id=None):
                     except (ValueError, OSError) as exc:
                         failure = dict(status="failed", error=str(exc))
                 endpoints[pod["name"]] = (name, local_port, rtt, failure)
-            meta["measurements"].update(dispatch(plan, trace, endpoints, folder))
+            meta["measurements"].update(dispatch(plan, trace, endpoints, folder, nodes={
+                name: (state or {}).get("node") for name, state in meta["pods"].items()}))
     return deploy_round(out, cluster, plan, workload, run_id=run_id)
