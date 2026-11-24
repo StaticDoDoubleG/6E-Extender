@@ -135,6 +135,12 @@ def main(scenario="S2"):
                 restore()
             state["finished"].append(config)
             write_json(path, state)
+        if scenario == "S5":
+            from s5_outcome import matrix_g3
+            settings, rho = conditions[0]
+            report = matrix_g3(out, {c: series_name(prefix, settings, rho, c) for c in args.configs})
+            write_json(folder / "g3.json", report)
+            print(f"S5 G3: {report['status']} ({folder / 'g3.json'})")
         print(f"Completed {len(plans)} rounds: {out / 'summary.csv'}")
 
 

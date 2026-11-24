@@ -1,16 +1,21 @@
 """Run a seeded open-loop S2 workload from the evaluation PC."""
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from contextlib import ExitStack
 import json
 import os
 import random
+from threading import Event
 import time
 
 from core import arrival_trace, request_summary
 from model_request import completion, forward_pod
 from node_rtt import measure_node
+from pod_batch import snapshot
 from s1_deploy import deploy_round
 from storage import write_json
+
+
+READINESS_POLL_S = 2
 
 
 def concurrency_limit():
@@ -99,24 +104,51 @@ def run_s2(out, cluster, plan, port, targets=None, *, run_id=None):
     def workload(folder, meta, call, scope):
         write_json(folder / "trace.json", trace)
         endpoints = {}
+        nodes = {}
         measurements = meta["node_rtt"] = {}
         with ExitStack() as stack:
-            for name, pod in meta["planned_pods"].items():
-                state = meta["pods"][name]
-                local_port = rtt = failure = None
-                if not state or not state["ready"] or state["phase"] != "Running":
-                    failure = dict(status="not_running", error="Pod not Ready at workload start")
-                else:
+            tunnels = {name: stack.enter_context(ExitStack()) for name in meta["planned_pods"]}
+
+            def update_endpoints():
+                for name, pod in meta["planned_pods"].items():
+                    key = pod["name"]
+                    state = meta["pods"][name] or {}
+                    nodes[name] = state.get("node")
+                    if not state.get("ready") or state.get("phase") != "Running":
+                        unavailable = dict(status="not_running", error="Pod not Ready in latest observation")
+                        endpoints[key] = (name, None, None, unavailable)
+                        tunnels[name].close()
+                        continue
+                    if key in endpoints and endpoints[key][1] is not None:
+                        continue
+                    endpoints[key] = (name, None, None, dict(status="failed", error="Connecting to Ready Pod"))
                     node = state["node"]
+                    rtt = None
                     if targets:
                         if node not in measurements:
                             measurements[node] = measure_node(call, scope, name, targets)
                         rtt = measurements[node]["median_ms"]
                     try:
-                        local_port = stack.enter_context(forward_pod(cluster, name, port))
+                        local_port = tunnels[name].enter_context(forward_pod(cluster, name, port))
+                        endpoints[key] = (name, local_port, rtt, None)
                     except (ValueError, OSError) as exc:
-                        failure = dict(status="failed", error=str(exc))
-                endpoints[pod["name"]] = (name, local_port, rtt, failure)
-            meta["measurements"].update(dispatch(plan, trace, endpoints, folder, nodes={
-                name: (state or {}).get("node") for name, state in meta["pods"].items()}))
+                        endpoints[key] = (name, None, rtt, dict(status="failed", error=str(exc)))
+
+            update_endpoints()
+            if plan["scenario"] == "S2":
+                summary = dispatch(plan, trace, endpoints, folder, nodes=nodes)
+            else:
+                # The arrival clock keeps running during kubectl, RTT probes and tunnel setup.
+                stop = Event()
+                selector = ("-l", "harness-run=" + meta["run_id"])
+                with ThreadPoolExecutor(1) as sender:
+                    future = sender.submit(dispatch, plan, trace, endpoints, folder, nodes=nodes, stop=stop)
+                    try:
+                        while not wait([future], timeout=READINESS_POLL_S).done:
+                            snapshot(lambda *args: call(*scope, *args), selector, folder, meta, meta["expected"])
+                            update_endpoints()
+                        summary = future.result()
+                    finally:
+                        stop.set()
+            meta["measurements"].update(summary)
     return deploy_round(out, cluster, plan, workload, run_id=run_id)

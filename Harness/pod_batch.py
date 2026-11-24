@@ -238,6 +238,9 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
                     except (OSError, ValueError, KeyError) as exc:
                         records[name] = {"issues": [str(exc)]}
             meta["g1"] = assess_g1(plan, meta, records)
+        if meta.get("scenario") == "S5":
+            from s5_outcome import assess_round
+            meta["g3"] = assess_round(meta, records)
         write_json(meta_path, meta)
     if meta["errors"]:
         raise ValueError(f"{meta_path}: " + " | ".join(meta["errors"]))

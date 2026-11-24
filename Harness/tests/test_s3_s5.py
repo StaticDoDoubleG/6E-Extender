@@ -15,8 +15,9 @@ from run_config import RunConfig
 from s1_deploy import render_round_pod
 from s2_load import run_s2
 from s3_load import assess_g1, run_s3, verify_release
+from s5_outcome import assess_round, matrix_g3
 from scenario_plan import b3_overflow_example, churn_trace
-from storage import read_json
+from storage import read_json, write_json
 
 ROOT = Path(__file__).resolve().parents[1]
 CLUSTER = RunConfig("real_gpu", "capstone", "exp", "team-eval", None)
@@ -102,9 +103,95 @@ class ScenarioTests(unittest.TestCase):
             out = Path(tmp)
             result = run_s2(out, CLUSTER, a, 8080, run_id="s5-test")
             self.assertEqual(result["measurements"]["cuda_oom"], 1)
+            self.assertEqual(result["g3"]["observation"], "failure_observed")
+            self.assertEqual(result["g3"]["affected_pods"], ["s5-test-1"])
             self.assertEqual(result["cleanup"], "verified_absent")
             self.assertEqual(result["observed_b3_placement"]["unassigned"], [])
             self.assertEqual(aggregate(out)["total"], 1)
+
+    def test_s5_routes_late_ready_pod_and_preserves_first_failure(self):
+        a = plan("s5", "b3")
+        a.update(warmup_s=0, measure_s=.6)
+        name = a["pods"][0]["name"]
+        trace = [dict(pod=name, at_s=t, input_tokens=128, output_tokens=256) for t in (0, .55)]
+        cluster = ClusterFixture()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            log = out / "raw/s5-late/requests.jsonl"
+
+            def kubectl(context, *args, **kwargs):
+                if cluster.pods and args[2:4] == ("get", "pods"):
+                    ready = log.exists() and log.stat().st_size > 0
+                    cluster.pods["s5-late-1"]["status"]["conditions"][0]["status"] = str(ready)
+                return cluster.call(context, *args, **kwargs)
+
+            with (patch("pod_batch.kubectl", kubectl), patch("pod_batch.time") as clock,
+                  patch("s2_load.READINESS_POLL_S", .01), patch("s2_load.arrival_trace", return_value=trace),
+                  patch("s2_load.forward_pod", return_value=nullcontext(9000)),
+                  patch("s2_load.measure_node", return_value={"median_ms": 7}) as rtt,
+                  patch("s2_load.completion", return_value=dict(status="ok", ttft_ms=1, tpot_ms=2))):
+                clock.monotonic.side_effect = [0, 121]
+                meta = run_s2(out, CLUSTER, a, 8080, {"gpu-3050": "127.0.0.1"}, run_id="s5-late")
+            first, later = [json.loads(line) for line in log.read_text().splitlines()]
+            self.assertEqual((first["status"], later["status"]), ("not_running", "ok"))
+            self.assertEqual((later["actual_pod"], later["node"], later["rtt_median_ms"]),
+                             ("s5-late-1", "gpu-3050", 7))
+            self.assertEqual(meta["measurements"]["slo_violation_rate"], .5)
+            self.assertTrue(meta["ever_ready"]["s5-late-1"])
+            rtt.assert_called_once()
+
+    def test_g3_distinguishes_startup_failure_from_missing_evidence(self):
+        meta = dict(status="completed", pods={"p": {"uid": "id", "phase": "Failed"}},
+                    planned_pods={"p": {}}, ever_ready={}, measurements={"cuda_oom": None},
+                    oom_evidence={"complete": False})
+        detail = dict(state={"terminated": {"reason": "StartError", "exitCode": 128}}, logs={})
+        records = {"p": dict(uid="id", containers={"llama": detail}, issues=["missing log"])}
+        report = assess_round(meta, records)
+        self.assertEqual(report["observation"], "failure_observed")
+        self.assertEqual(report["pods"]["p"]["startup_failures"][0]["reason"], "StartError")
+        self.assertIsNone(report["pods"]["p"]["observed_cuda_oom_instances"])
+        records["p"]["uid"] = "different"
+        self.assertEqual(assess_round(meta, records)["observation"], "inconclusive")
+        records["p"]["uid"] = "id"
+        detail["state"] = {"waiting": {"reason": "ContainerCreating"}}
+        self.assertEqual(assess_round(meta, records)["observation"], "inconclusive")
+        meta["ever_ready"]["p"] = True
+        self.assertEqual(assess_round(meta, records)["observation"], "inconclusive")
+        meta["pods"]["p"]["phase"] = "Running"
+        detail.update(state={"running": {}}, logs={"current": {"matching_lines": []}})
+        records["p"]["issues"] = []
+        meta["oom_evidence"]["complete"] = True
+        meta["measurements"]["cuda_oom"] = 0
+        self.assertEqual(assess_round(meta, records)["observation"], "zero_confirmed")
+
+    def test_g3_matrix_uses_formal_seeds_and_latest_completed_attempt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "meta").mkdir()
+            (out / "series").mkdir()
+            series = {c: "s5-" + c for c in ("b3", "p1", "p2")}
+            for config, name in series.items():
+                rounds = {}
+                for seed in range(1, 6):
+                    key = f"{config}-seed-{seed}"
+                    rounds[key] = ["abandoned", key]
+                    write_json(out / "meta" / (key + ".json"), dict(run_id=key, seed=seed, scenario="S5",
+                               backend="real_gpu", config=config, status="completed", cleanup="verified_absent",
+                               g3={"observation": "zero_confirmed"}))
+                write_json(out / "series" / (name + ".json"), {"rounds": rounds})
+            def observation(key, value):
+                path = out / "meta" / (key + ".json")
+                meta = read_json(path)
+                meta["g3"]["observation"] = value
+                write_json(path, meta)
+            self.assertEqual(matrix_g3(out, series)["status"], "failed")
+            observation("b3-seed-2", "failure_observed")
+            self.assertEqual(matrix_g3(out, {"b3": "s5-b3"})["status"], "inconclusive")
+            self.assertEqual(matrix_g3(out, series)["status"], "passed")
+            observation("p1-seed-5", "inconclusive")
+            self.assertEqual(matrix_g3(out, series)["status"], "inconclusive")
+            observation("p2-seed-1", "failure_observed")
+            self.assertEqual(matrix_g3(out, series)["status"], "failed")
 
     def test_s3_deleted_pods_survive_cleanup_and_aggregation(self):
         a = plan("s3", "b1")
