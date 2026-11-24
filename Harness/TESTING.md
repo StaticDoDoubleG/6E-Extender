@@ -227,3 +227,34 @@ Extender의 `FailedNodes[node]` 메시지 형식은 `[fdda:<code>] <설명>`으�
 | `[fdda:reservation]`, `[fdda:performance_profile]` | 기존 예약 제한 또는 성능 프로파일 누락 | 실행 중단 |
 
 하네스는 기존 Extender의 VRAM 예산·슬롯 거부 문구도 인식한다. 예약 제한·프로파일 누락과 자원 부족이 한 메시지에 섞이거나 알 수 없는 코드가 포함되면 중단한다. 이 판정은 S1 본 실험에만 적용된다.
+
+
+## S3·S5
+
+저장소 루트에서 실행한다. 계획 모드는 Kubernetes 연결 없이 동작한다. S3은 시드별 이벤트 시각과 파드 이름, S5는 B3 선언으로 가능한 배치 중 프로파일상 물리 VRAM이 초과되는 예를 출력한다.
+
+```powershell
+python Harness/run_s3_matrix.py --out Harness/outputs/s3-preview
+python Harness/run_s5_matrix.py --out Harness/outputs/s5-preview
+```
+
+Worker1에서 `$cfg`를 실행자의 run-config 경로로, `$rtt`를 노드 이름과 WireGuard IP를 연결한 JSON 경로로 설정한다. 부하 생성기 동시 요청 한도는 `s2_load.concurrency_limit()`를 공유한다. 이 버전의 기본값은 64이고 `HARNESS_LOAD_WORKERS`로 지정할 수 있다. Worker1에서 검증한 S2 값과 일치시킨다.
+
+```powershell
+python Harness/run_s3_matrix.py --execute --run-config $cfg --rtt-targets $rtt --configs b2 p2 --seeds 1 --out data/results/s3-pilot
+python Harness/run_s5_matrix.py --execute --run-config $cfg --rtt-targets $rtt --configs b3 p2 --seeds 1 --out data/results/s5-pilot
+```
+
+- **S3**는 S1 전체 구성 8개로 시작한다. 120초 워밍업 이후 평균 60초 지수 간격으로 삭제와 생성을 번갈아 10회씩 수행한다. 생성 모델은 S1 모델 목록을 시드별로 섞어 한 묶음씩 뽑는다. 마지막 이벤트 뒤 한 평균 간격을 더 관측한다. `plan.json`의 목표 시각과 `lifecycle.json`의 실제 변경 시각을 대조한다. 실제 구성 변경 때마다 ρ 0.6 요청률을 재분배하고 준비되지 않은 대상 요청도 분모에 포함한다.
+- **배치·OOM**은 `meta/<run_id>.json`의 `pods`, `ever_running`, `ever_ready`, `oom_evidence`와 `raw/<run_id>/oom/evidence.json`에서 확인한다. S3 삭제 전 상태·이벤트·로그는 `event-*/`에 보존된다. P1·P2에서 배정된 파드를 삭제하면 해당 노드의 남은 파드 프로파일 합과 Extender 장부의 MiB가 일치하는지 확인한다. S3 CSV의 `pods_running`은 회차 중 한 번이라도 Running으로 관찰된 고유 파드 수다. 정확한 OOM 수는 증거가 완전할 때만 기록한다.
+- **S3의 G1 판정**은 회차 메타의 `g1.status`와 `g1.reasons`에서 확인한다. P1·P2에서 확인된 시작 실패 또는 CUDA OOM이 있으면 `failed`, 계획한 모든 Pod의 Running과 완전한 OOM 0건을 확인하면 완료 회차에 `passed`를 기록한다. 나머지는 `inconclusive`, B1·B2·B3는 `not_applicable`이다. `g1.pods`에서 Pod별 UID, 시작 결과, OOM 증거의 완전성을 확인한다. `deleted_before_running_observed`는 예정된 삭제 전까지 Running을 관측하지 못한 경우다. 재개는 기존 실행·정리 상태를 기준으로 하므로 재측정할 때는 새 출력 경로를 사용한다.
+- **S5**는 3B의 모델 서버 인자만 32K로 설정한다. B3 자원 요청과 제한은 계속 4K 단독 최대 VRAM + 128 MiB다. `plan.json`의 `b3_overflow_example`은 사전 계산이고, 회차 메타의 `observed_b3_placement`는 실제 배정 노드에 같은 프로파일을 적용한 결과다. 늦게 Ready가 된 Pod는 `requests.jsonl`에서 같은 `actual_pod`의 전환 전후 요청 상태를 비교한다.
+- **S5의 G3 판정**은 회차 메타의 `g3.observation`에서 확인한다. 서빙 컨테이너의 CUDA OOM 로그나 시작 실패가 확인되면 `failure_observed`, 모든 Pod의 Ready와 완전한 0건 증거가 있으면 `zero_confirmed`, 나머지는 `inconclusive`다. `g3.pods`에서 UID·시작 실패 사유를 확인하고 해당 Pod의 `oom/evidence.json` 항목과 대조한다. 매트릭스 종료 후 `<out>/s5-matrix/g3.json`에 시드 1~5의 최신 시도별 관측값이 모인다. B3에서 한 번 이상 실패가 관측되고 P1·P2 전체 10회가 0건이어야 본 실험이 통과한다. 파일럿에서도 P1·P2의 확정 실패는 드러나며, 일부 시드만 실행한 결과로 본 실험 통과를 판정하지 않는다.
+- **부하·정리**는 `requests.jsonl`의 측정 구간, 실제 파드 이름·노드·RTT·TTFT·TPOT·요청 상태, 회차 메타의 `cleanup=verified_absent`를 확인한다. 성공 응답이 토큰 수를 제공하면 `generated_tokens`에 기록한다. P1·P2는 전후 `.prom`, 동사별 P95, CSV를 대조한다. G5 비교에는 B2·P2의 동일 시드 측정 결과를 사용한다.
+
+파일럿 통과 후 전용 출력 폴더에서 각각 5개 구성 × 시드 1~5를 실행한다. 중단 시 같은 입력·동시 요청 한도·출력 경로로 재개한다. 강제 종료 뒤 잠금 파일이나 Pod가 남은 경우 위 S1 재개 절차를 따른다.
+
+```powershell
+python Harness/run_s3_matrix.py --execute --run-config $cfg --rtt-targets $rtt --out data/results/s3-matrix-01
+python Harness/run_s5_matrix.py --execute --run-config $cfg --rtt-targets $rtt --out data/results/s5-matrix-01
+```

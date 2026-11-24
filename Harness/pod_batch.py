@@ -33,6 +33,12 @@ def snapshot(call, selector, folder, meta, expected):
     if rows.keys() - expected.keys():
         raise ValueError("Unexpected Pod in run label selection")
     meta["pods"] = {name: rows.get(name) for name in expected}
+    if meta.get("scenario") in ("S3", "S5"):
+        for name, row in rows.items():
+            if row["phase"] == "Running":
+                meta.setdefault("ever_running", {})[name] = True
+            if row["ready"] and row["phase"] == "Running":
+                meta.setdefault("ever_ready", {})[name] = True
     metrics = meta["measurements"]
     metrics.update(pods_seen=len(rows), pods_running=sum(r["phase"] == "Running" for r in rows.values()),
                    pods_ready=sum(r["ready"] is True for r in rows.values()))
@@ -51,6 +57,14 @@ def snapshot(call, selector, folder, meta, expected):
                   and row["reason"] == "Unschedulable" and "Insufficient nvidia.com/gpu" in (row["message"] or "")):
             return False
     return True
+
+
+def startup_observation(state, evidence):
+    if not state:
+        return {"reason": "pod_not_observed"}
+    containers = {name: c["state"] for name, c in evidence.get("containers", {}).items()}
+    return dict(phase=state["phase"], scheduling_reason=state.get("reason"),
+                scheduling_message=state.get("message"), container_states=containers)
 
 
 def confirmed_placement_failure(row, scheduler, cuda_oom):
@@ -130,7 +144,8 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
             prepare(call, folder)
         if (plan and meta["backend"] == "real_gpu" and meta["config"] in ("p1", "p2")
                 and ((plan.get("s1_matrix") and meta["scenario"] == "S1")
-                     or (plan.get("s2_matrix") and meta["scenario"] == "S2"))):
+                     or (plan.get("s2_matrix") and meta["scenario"] == "S2")
+                     or meta["scenario"] in ("S3", "S5"))):
             before_metrics = extender_metrics.snapshot(call, folder, "before")
         attempted = True
         scoped("create", "-f", str(manifest_path))
@@ -151,7 +166,7 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
         meta["errors"].append(str(exc) or type(exc).__name__)
     finally:
         if attempted:
-            if meta["result_kind"] == "s1_deployment":
+            if meta["result_kind"] in ("s1_deployment", "s3_load", "s5_load"):
                 from oom_evidence import collect_oom
                 try:
                     collect_oom(scoped, folder, meta)
@@ -160,6 +175,9 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
             try:
                 if meta["errors"]:
                     snapshot(scoped, selector, folder, meta, expected)
+                if meta.get("scenario") == "S3" and meta.get("oom_evidence", {}).get("file"):
+                    from s3_load import merge_retired_evidence
+                    merge_retired_evidence(folder, meta)
                 events = []
                 for row in meta["pods"].values():
                     if row:
@@ -176,6 +194,27 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
                 except (OSError, ValueError, KeyboardInterrupt) as exc:
                     meta["cleanup"] = "unverified"
                     meta["errors"].append(str(exc) or type(exc).__name__)
+        if meta.get("scenario") in ("S3", "S5"):
+            meta["pods"].update(meta.get("retired_pods", {}))
+            if plan and meta["scenario"] == "S5" and meta["config"] == "b3":
+                from scenario_plan import observed_b3_placement
+                meta["observed_b3_placement"] = observed_b3_placement(plan, meta)
+            meta["pods_planned"] = len(meta["planned_pods"])
+            history = meta.get("ever_ready", {})
+            for name, state in meta["pods"].items():
+                if state and state["ready"] and state["phase"] == "Running":
+                    history[name] = True
+            meta["ever_ready"] = {name: history.get(name, False) for name in meta["planned_pods"]}
+            meta["measurements"]["pods_ever_ready"] = sum(meta["ever_ready"].values())
+            meta["ever_running"] = {name: meta.get("ever_running", {}).get(name, False)
+                                   for name in meta["planned_pods"]}
+            meta["measurements"]["pods_ever_running"] = sum(meta["ever_running"].values())
+            report_path = folder / "oom" / "evidence.json"
+            records = read_json(report_path)["pods"] if report_path.exists() else {}
+            meta["startup_observations"] = {
+                name: startup_observation(state, records.get(name, {}))
+                for name, state in meta["pods"].items() if not meta["ever_ready"].get(name)
+            }
         if before_metrics is not None and meta["cleanup"] == "verified_absent":
             try:
                 after_metrics = extender_metrics.snapshot(call, folder, "after")
@@ -188,6 +227,20 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
             except (OSError, ValueError, KeyError) as exc:
                 meta["errors"].append(f"Cannot classify S1 observation: {exc}")
         meta.update(status="failed" if meta["errors"] else "completed", finished_at=timestamp())
+        if meta.get("scenario") == "S3":
+            from s3_load import assess_g1
+            # The final snapshot may be missing even though a deleted Pod's
+            # logs and terminal state have already been written successfully.
+            for name, relative in meta.get("retired_evidence", {}).items():
+                if name not in records:
+                    try:
+                        records[name] = read_json(folder / relative)["pods"][name]
+                    except (OSError, ValueError, KeyError) as exc:
+                        records[name] = {"issues": [str(exc)]}
+            meta["g1"] = assess_g1(plan, meta, records)
+        if meta.get("scenario") == "S5":
+            from s5_outcome import assess_round
+            meta["g3"] = assess_round(meta, records)
         write_json(meta_path, meta)
     if meta["errors"]:
         raise ValueError(f"{meta_path}: " + " | ".join(meta["errors"]))

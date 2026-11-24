@@ -1,4 +1,4 @@
-"""Build one S1 or S2 round without contacting Kubernetes."""
+"""Build one experiment round without contacting Kubernetes."""
 from collections import defaultdict
 import random
 
@@ -57,8 +57,10 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
         raise ValueError("Local trials require explicit k3d round settings")
     if local_trial and scenario == "S2" and config not in ("p1", "p2"):
         raise ValueError("Local S2 round trials require p1 or p2")
-    if config not in CONFIGS or scenario not in ("S1", "S2"):
+    if config not in CONFIGS or scenario not in ("S1", "S2", "S3", "S5"):
         raise ValueError("Expected a known configuration and S1 or S2")
+    if scenario in ("S3", "S5") and (local_trial or settings["rho"] != 0.6):
+        raise ValueError("S3/S5 require real GPU settings and rho 0.6")
     scheduler = f"sched-{config}"
     if cluster.scheduler_name and cluster.scheduler_name != scheduler:
         raise ValueError("Run config scheduler conflicts with round config")
@@ -76,7 +78,8 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
     rows = read_json(profile)
     peaks, solo = profile_capacity(rows, gpus)
     warmup = positive_number(settings["warmup_s"], "warmup_s", allow_zero=True)
-    measure = positive_number(settings["measure_s"], "measure_s", allow_zero=scenario == "S1")
+    # S3 ends one mean interval after its last seeded event.
+    measure = 0 if scenario == "S3" else positive_number(settings["measure_s"], "measure_s", allow_zero=scenario == "S1")
     pods = []
     if not isinstance(settings["models"], dict):
         raise ValueError("models must map model names to counts and templates")
@@ -92,10 +95,12 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
                 pod["vram_mib"] = max(row["vram_mib"] for row in rows
                                       if row["model"] == model and row["ctx"] == 4096
                                       and not row["corunners"] and row["gpu"] in gpus)
-            if (s1_matrix or s2_matrix) and config == "b3":
+            if (s1_matrix or s2_matrix or scenario in ("S3", "S5")) and config == "b3":
                 # The formal B3 declaration uses all GPU types and the 128 MiB margin.
                 pod["vram_mib"] = 128 + max(row["vram_mib"] for row in rows
                     if row["model"] == model and row["ctx"] == 4096 and not row["corunners"])
+            if scenario == "S5" and model == "qwen2.5-3b":
+                pod["ctx"] = 32768
             pods.append(pod)
     if not pods:
         raise ValueError("Round requires at least one Pod")
@@ -105,13 +110,29 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
     rho = settings["rho"]
     if scenario == "S1" and rho is not None:
         raise ValueError("S1 requires null rho")
-    rates = request_rates(pods, solo, sum(peaks.values()), rho) if scenario == "S2" else {}
-    return dict(execution="plan-only", **{**cluster.public_settings(), "scheduler_name": scheduler},
+    rates = request_rates(pods, solo, sum(peaks.values()), rho) if scenario != "S1" else {}
+    plan = dict(execution="plan-only", **{**cluster.public_settings(), "scheduler_name": scheduler},
                 config=config, scenario=scenario, seed=seed, rho=rho, **({"s1_matrix": True} if s1_matrix else {}),
                 **({"s2_matrix": True} if s2_matrix else {}), warmup_s=warmup,
                 measure_s=measure, profile=str(profile), profile_sha256=file_hash(profile),
                 gpu_capacity_tok_s=peaks, capacity_tok_s=sum(peaks.values()), pods=pods,
                 requests_per_second=rates, **({"allowed_nodes": allowed_nodes} if allowed_nodes else {}))
+
+    if scenario in ("S3", "S5"):
+        if not allowed_nodes:
+            raise ValueError("S3/S5 require an allowed node for each GPU")
+        plan["node_gpus"] = dict(zip(allowed_nodes, gpus))
+    if scenario == "S3":
+        from scenario_plan import plan_churn
+        plan_churn(plan, settings, solo)
+    if scenario == "S5":
+        from scenario_plan import b3_overflow_example
+        solo_vram = {(r["gpu"], r["model"], r["ctx"]): r["vram_mib"] for r in rows if not r["corunners"]}
+        for pod in pods:
+            pod["profile_vram_mib"] = {node: solo_vram[gpu, pod["model"], pod["ctx"]]
+                                       for node, gpu in zip(allowed_nodes, gpus)}
+        plan["b3_overflow_example"] = b3_overflow_example(plan, rows)
+    return plan
 
 
 def plans_for_fingerprint(plans):

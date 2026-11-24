@@ -35,6 +35,8 @@ def read_stream(response, start, metrics):
                 metrics["ttft_ms"] = raw_ms - rtt
         if event.get("stop") is True:
             timings = event.get("timings")
+            if isinstance(timings, dict) and type(timings.get("predicted_n")) is int:
+                metrics["generated_tokens"] = timings["predicted_n"]
             tpot = timings.get("predicted_per_token_ms") if isinstance(timings, dict) else None
             if type(tpot) in (int, float) and math.isfinite(tpot) and tpot >= 0:
                 metrics["tpot_ms"] = tpot
