@@ -15,6 +15,7 @@ from s1_deploy import deploy_round
 from storage import write_json
 
 
+<<<<<<< Updated upstream
 READINESS_POLL_S = 2
 
 
@@ -27,6 +28,17 @@ def concurrency_limit():
 
 def dispatch(plan, trace, endpoints, folder, workers=None, *, start=None, stop=None, nodes=None, select_pod=None):
     workers = concurrency_limit() if workers is None else workers
+=======
+def concurrency_limit(plan, timeout_s=30, headroom=2):
+    """Open-loop load must not drop requests to healthy Pods while requests to an overloaded Pod
+    wait for the 30 s client timeout, so size the pool for every request that can be in flight."""
+    rate = sum(plan["requests_per_second"].values())
+    return max(64, int(rate * timeout_s * headroom) + 1)
+
+
+def dispatch(plan, trace, endpoints, folder, workers=None):
+    workers = workers or concurrency_limit(plan)
+>>>>>>> Stashed changes
     measured = []
     pending = {}
     duration = plan["warmup_s"] + plan["measure_s"]

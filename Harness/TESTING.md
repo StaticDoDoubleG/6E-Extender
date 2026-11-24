@@ -215,6 +215,7 @@ python Harness/run_s2_matrix.py --out $out --run-config <관리자 설정 JSON> 
 - **배치 템플릿** — S1 본 실험과 같이 B2는 분산·3B 노드 제한, B3는 `fdda.io/vram-mib` 선언을 적용한다.
 - **Extender P95** — P1·P2 회차는 배포 전과 정리 후 `/metrics`를 저장하고 `extender_p95_ms`와 동사별 값(`extender_processing.by_verb`)을 기록한다. 부하 중에는 Filter·Bind 호출이 없으므로 값은 배치 구간의 처리 시간이다.
 - **판정** — 준비 대기 120초 안에 Ready가 되지 않은 Pod는 요청을 `not_running`으로 기록하고 측정을 진행한다. API·정리·장부 확인 오류는 중단한다. `util_max_min_ratio`는 이 실행기에서 계산하지 않으며 `raw/<run_id>/requests.jsonl`로 사후 계산한다.
+- **G6 이용률** — 실행이 끝난 뒤 `python Harness/node_utilization.py $out`을 실행하면 `<out>/utilization.csv`에 회차별 `util_max_min_ratio`와 GPU별 이용률(측정 구간 `ok` 요청의 출력 토큰 ÷ 측정 시간 ÷ 계획의 GPU 용량)을 쓴다. `summary.csv`와 메타데이터는 바꾸지 않는다. 완료 요청이 없는 GPU가 있으면 비율은 빈칸이다. 실행 중인 출력 폴더에는 돌리지 않는다.
 
 ### P1·P2 Filter 거부 사유에 대한 추가 사항
 

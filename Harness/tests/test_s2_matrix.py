@@ -29,6 +29,14 @@ class S2MatrixTests(unittest.TestCase):
         rates = [sum(p["requests_per_second"].values()) for p in plans[:3]]
         self.assertAlmostEqual(rates[1], 2 * rates[0])
 
+    def test_load_pool_covers_requests_waiting_for_client_timeout(self):
+        from s2_load import concurrency_limit
+        for path, rho in matrix.CONDITIONS:
+            plan = plan_round(CLUSTER, path, config_override="b1", seed_override=1, s2_matrix=True, rho_override=rho)
+            rate = sum(plan["requests_per_second"].values())
+            self.assertGreaterEqual(concurrency_limit(plan), rate * 30)
+        self.assertEqual(concurrency_limit({"requests_per_second": {"a": 0.1}}), 64)
+
     def test_s2_matrix_requires_real_gpu_s2(self):
         with self.assertRaisesRegex(ValueError, "S2 matrix"):
             plan_round(CLUSTER, ROOT / "round.s1.full.json", s2_matrix=True)
