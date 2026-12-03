@@ -76,7 +76,7 @@ class ScenarioTests(unittest.TestCase):
                 self.assertNotIn(e["pod"]["name"], active)
                 active.add(e["pod"]["name"])
             self.assertEqual(active, set(e["requests_per_second"]))
-            self.assertAlmostEqual(sum(e["requests_per_second"].values()), a["capacity_tok_s"] * .6 / 256)
+            self.assertAlmostEqual(sum(e["requests_per_second"].values()), a["capacity_rps"] * .6)
         self.assertEqual(churn_trace(a), churn_trace(b))
 
     def test_s5_submitted_context_and_declaration(self):
@@ -90,9 +90,22 @@ class ScenarioTests(unittest.TestCase):
                              "32768" if pod["model"] == "qwen2.5-3b" else "4096")
             for field in ("requests", "limits"):
                 self.assertEqual(int(container["resources"][field]["fdda.io/vram-mib"]), original["vram_mib"])
+            rate = doc["metadata"]["annotations"]["fdda.io/request-rate"]
+            self.assertNotIn("e", rate)
+            self.assertAlmostEqual(float(rate), a["requests_per_second"][pod["name"]])
             pod["profile_vram_mib"] = dict.fromkeys(a["allowed_nodes"], 1)
         with self.assertRaisesRegex(ValueError, "No B3-admissible"):
             b3_overflow_example(a, read_json(Path(a["profile"])))
+
+    def test_request_rate_annotation_only_on_load_rounds(self):
+        s2 = plan_round(CLUSTER, ROOT / "round.s2.full.json", config_override="p2", s2_matrix=True)
+        pod = s2["pods"][0]
+        doc = render_round_pod(CLUSTER, s2, pod, "trial", "trial-1")
+        self.assertAlmostEqual(float(doc["metadata"]["annotations"]["fdda.io/request-rate"]),
+                               s2["requests_per_second"][pod["name"]])
+        s1 = dict(s2, scenario="S1", requests_per_second={})
+        doc = render_round_pod(CLUSTER, s1, pod, "trial", "trial-1")
+        self.assertNotIn("fdda.io/request-rate", doc["metadata"].get("annotations", {}))
 
     def test_s5_evidence_and_summary(self):
         a = plan("s5", "b3")

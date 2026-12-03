@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import subprocess
 
-from core import CONFIGS, validate_seeds
+from core import CONFIGS, plan_gpu_capacity, validate_seeds
 from extender_metrics import ledger_clear
 from kube_client import kubectl
 from preflight import preflight
@@ -57,7 +57,7 @@ def main(scenario="S2"):
     print(f"{scenario}: {len(plans)} rounds, configs={args.configs}, seeds={args.seeds}, "
           f"load time {hours:.1f} h excluding deployment, output={args.out}", flush=True)
     for path, rho in conditions:
-        sample = next(p for p in plans if p["rho"] == rho and len(p["gpu_capacity_tok_s"]) == (2 if path == REDUCED else 3))
+        sample = next(p for p in plans if p["rho"] == rho and len(plan_gpu_capacity(p)[0]) == (2 if path == REDUCED else 3))
         total = sum(sample["requests_per_second"].values())
         print(f"  {path.stem} rho={rho}: {len(sample['pods'])} Pods, {total:.2f} req/s", flush=True)
     if scenario == "S3":

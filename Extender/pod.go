@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"path"
 	"strconv"
 	"strings"
@@ -9,9 +10,26 @@ import (
 	v1 "k8s.io/api/core/v1"
 )
 
+// rateAnnotation carries the Pod's planned request rate in requests per second.
+// A missing annotation means no planned load.
+const rateAnnotation = "fdda.io/request-rate"
+
 type workload struct {
 	model   string
 	context int
+	rate    float64
+}
+
+func requestRate(pod *v1.Pod) (float64, error) {
+	value, ok := pod.Annotations[rateAnnotation]
+	if !ok {
+		return 0, nil
+	}
+	rate, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 {
+		return 0, fmt.Errorf("invalid %s %q", rateAnnotation, value)
+	}
+	return rate, nil
 }
 
 func gpuRequest(pod *v1.Pod) int64 {
@@ -72,7 +90,11 @@ func parsePod(pod *v1.Pod) (workload, error) {
 			}
 			context = n
 		}
-		return workload{model, context}, nil
+		rate, err := requestRate(pod)
+		if err != nil {
+			return workload{}, err
+		}
+		return workload{model: model, context: context, rate: rate}, nil
 	}
 	return workload{}, nil
 }

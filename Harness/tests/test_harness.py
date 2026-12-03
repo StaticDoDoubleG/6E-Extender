@@ -46,8 +46,10 @@ class CoreTests(unittest.TestCase):
     def test_planned_load_and_reproducible_arrivals(self):
         pods = initial_pods()
         self.assertEqual(Counter(p["model"] for p in pods), dict(zip(MODELS, (3, 2, 3))))
-        rates = request_rates(pods, dict(zip(MODELS, (90, 60, 40))), 200, .6)
-        self.assertAlmostEqual(sum(rates.values()) * 256, 120)
+        rates = request_rates(pods, dict(zip(MODELS, (.9, .6, .4))), 2, .6)
+        self.assertAlmostEqual(sum(rates.values()), 1.2)
+        # Weights follow the solo cap_rps ratio; capacity is already in req/s.
+        self.assertAlmostEqual(rates[f"{MODELS[0]}-1"] / rates[f"{MODELS[2]}-1"], .9 / .4)
         first = arrival_trace(pods, rates, 1, 720)
         self.assertEqual(first, arrival_trace(pods, rates, 1, 720))
         self.assertNotEqual(first, arrival_trace(pods, rates, 2, 720))

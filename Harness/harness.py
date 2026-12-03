@@ -22,8 +22,9 @@ def synthetic_run(settings, seed):
     pods = initial_pods()
     order = list(pods)
     random.Random(f"pod-order:{seed}").shuffle(order)
+    # The offline mock keeps its tok/s settings; 256 output tokens per request.
     rates = request_rates(pods, settings["mock_solo_tok_s"],
-                          settings["mock_capacity_tok_s"], settings["rho"])
+                          settings["mock_capacity_tok_s"] / 256, settings["rho"])
     trace = arrival_trace(pods, rates, seed, settings["warmup_s"] + settings["measure_s"])
     rng = random.Random(f"outcomes:{seed}")
     running = {pod["name"]: rng.random() >= .12 for pod in pods}

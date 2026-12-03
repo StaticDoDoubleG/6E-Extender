@@ -20,6 +20,7 @@ type profileRow struct {
 	Corunners []string `json:"corunners"`
 	TPS       *float64 `json:"tok_per_s"`
 	TPOT      *float64 `json:"tpot_ms"`
+	CapRPS    *float64 `json:"cap_rps"`
 }
 
 type profileKey struct{ model, gpu string }
@@ -44,7 +45,7 @@ func parseProfiles(data []byte) (profiles, error) {
 		validContext := slices.Contains([]int{2048, 4096, 8192, 16384, 32768}, row.Context)
 		if kvKiB[row.Model] == 0 || !validGPU || !validContext || row.VRAM <= 0 ||
 			row.Corunners == nil || len(row.Corunners) > 3 ||
-			(row.TPS != nil && *row.TPS <= 0) || (row.TPOT != nil && *row.TPOT <= 0) {
+			(row.TPS != nil && *row.TPS <= 0) || (row.TPOT != nil && *row.TPOT <= 0) || (row.CapRPS != nil && *row.CapRPS <= 0) {
 			return nil, fmt.Errorf("invalid profile row for %s on %s at ctx %d", row.Model, row.GPU, row.Context)
 		}
 		for _, model := range row.Corunners {
@@ -94,21 +95,31 @@ func (p profiles) vram(model, gpu string, context int) (int, error) {
 	return int(math.Ceil(max(fromLower, fromUpper))), nil
 }
 
-type performance struct{ tps, tpot float64 }
+// cap is the saturated request rate for the experiment request shape; zero when unmeasured.
+type performance struct{ tps, tpot, cap float64 }
+
+func capOf(row profileRow) float64 {
+	if row.CapRPS == nil {
+		return 0
+	}
+	return *row.CapRPS
+}
 
 func (p profiles) speed(model, gpu string, corunners []string) (performance, bool, error) {
 	sorted := slices.Clone(corunners)
 	slices.Sort(sorted)
-	worst := performance{tps: math.Inf(1)}
+	worst := performance{tps: math.Inf(1), cap: math.Inf(1)}
 	for _, row := range p[profileKey{model, gpu}] {
 		if row.Context != defaultContext || row.TPS == nil || row.TPOT == nil || len(row.Corunners) != len(sorted) {
 			continue
 		}
 		if slices.Equal(sorted, row.Corunners) {
-			return performance{*row.TPS, *row.TPOT}, false, nil
+			return performance{*row.TPS, *row.TPOT, capOf(row)}, false, nil
 		}
 		worst.tps = min(worst.tps, *row.TPS)
 		worst.tpot = max(worst.tpot, *row.TPOT)
+		// An unmeasured capacity in any fallback row leaves the worst case unknown.
+		worst.cap = min(worst.cap, capOf(row))
 	}
 	if math.IsInf(worst.tps, 1) {
 		return performance{}, false, fmt.Errorf("no performance profile for %s on %s with %v", model, gpu, corunners)

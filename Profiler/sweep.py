@@ -198,7 +198,8 @@ class Sweep:
                         rec["build_info"] = self.build_info(next(iter(urls.values())))
                     summary, _, wall = measure.run_load(
                         urls, conc=self.load["conc"], secs=self.load["secs"], n_predict=self.load["n_predict"],
-                        prompt=self.load["prompt"], warmup_requests=self.load["warmup_requests"],
+                        input_tokens=tuple(self.load["input_tokens"]), token_ids=tuple(self.load["token_ids"]),
+                        seed=f"{self.load['seed']}:{tid}:{rep}", warmup_requests=self.load["warmup_requests"],
                         request_timeout_s=self.load["request_timeout_s"])
                 procs = self.b.node_processes(node)
                 rec["reps"].append(dict(rep=rep, wall_s=wall, vram_procs=procs,
@@ -313,19 +314,23 @@ class Sweep:
 
 
 def aggregate(rec):
-    """반복 r마다 모델별 tok_per_s(같은 모델 파드는 평균)의 중앙값, TPOT·TTFT는 전체 요청의 P95."""
+    """반복 r마다 모델별 tok_per_s·req_per_s(같은 모델 파드는 평균)의 중앙값, TPOT·TTFT는 전체 요청의 P95."""
     out = {}
     for m in set(rec["group"]):
-        per_rep, tpot, ttft = [], [], []
+        per_rep, rps, tpot, ttft = [], [], [], []
         for rep in rec["reps"]:
             pods = [p for p in rep["pods"].values() if p["model"] == m]
             vals = [p["tok_per_s"] for p in pods if p["tok_per_s"]]
             if vals:
                 per_rep.append(statistics.fmean(vals))
+            rv = [p["req_per_s"] for p in pods if p.get("req_per_s")]
+            if rv:
+                rps.append(statistics.fmean(rv))
             for p in pods:
                 tpot += p["tpot_samples"]
                 ttft += p["ttft_samples"]
         out[m] = dict(tok_per_s=round(statistics.median(per_rep), 1) if per_rep else None,
+                      cap_rps=round(statistics.median(rps), 4) if rps else None,
                       tpot_ms=measure.percentile(tpot, .95), ttft_ms=measure.percentile(ttft, .95),
                       tok_per_s_cv=round(statistics.pstdev(per_rep) / statistics.fmean(per_rep), 3)
                       if len(per_rep) > 1 else None)
@@ -335,7 +340,8 @@ def aggregate(rec):
 def row(model, gpu, ctx, vram, corunners, sp):
     sp = sp or {}
     r = dict(model=model, gpu=gpu, ctx=ctx, vram_mib=int(vram), corunners=sorted(corunners),
-             tok_per_s=sp.get("tok_per_s"), tpot_ms=sp.get("tpot_ms"), ttft_ms=sp.get("ttft_ms"))
+             tok_per_s=sp.get("tok_per_s"), tpot_ms=sp.get("tpot_ms"), ttft_ms=sp.get("ttft_ms"),
+             cap_rps=sp.get("cap_rps"))
     for k in ("tpot_ms", "ttft_ms"):
         if r[k] is not None:
             r[k] = round(r[k], 1)
@@ -351,7 +357,7 @@ def validate(rows, gpus):
     except jsonschema.ValidationError as exc:
         problems.append(f"스키마: {exc.message} @ {list(exc.absolute_path)}")
     for r in rows:
-        if (r["ctx"] == 4096 or r["corunners"]) and not all(r.get(k) and r[k] > 0 for k in ("tok_per_s", "tpot_ms")):
+        if (r["ctx"] == 4096 or r["corunners"]) and not all(r.get(k) and r[k] > 0 for k in ("tok_per_s", "tpot_ms", "cap_rps")):
             if r["corunners"] or r["ctx"] == 4096:
                 problems.append(f"속도 칸 비어 있음: {r['gpu']} {r['model']} ctx={r['ctx']} with {r['corunners']}")
     for gpu in gpus:

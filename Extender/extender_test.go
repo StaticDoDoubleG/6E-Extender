@@ -65,7 +65,7 @@ func TestProfile(t *testing.T) {
 		t.Fatal("extrapolated VRAM")
 	}
 	perf, fallback, err := p.speed("qwen2.5-3b", "rtx3050-6g", []string{"qwen2.5-0.5b"})
-	if err != nil || !fallback || perf != (performance{100, 43.7}) {
+	if err != nil || !fallback || perf.tps != 100 || perf.tpot != 43.7 {
 		t.Fatalf("fallback: %v %v %v", perf, fallback, err)
 	}
 	if _, _, err := p.speed("qwen2.5-0.5b", "rtx3050-6g", nil); err == nil {
@@ -85,7 +85,7 @@ func testPod() *v1.Pod {
 func TestParsePod(t *testing.T) {
 	pod := testPod()
 	got, err := parsePod(pod)
-	if err != nil || got != (workload{"qwen2.5-3b", 4096}) {
+	if err != nil || got != (workload{model: "qwen2.5-3b", context: 4096}) {
 		t.Fatalf("got %v, %v", got, err)
 	}
 	pod.Spec.Containers[0].Args = append(pod.Spec.Containers[0].Args, "-c", "8192")

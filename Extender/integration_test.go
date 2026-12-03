@@ -39,9 +39,9 @@ func TestPublishedProfileAndServingTemplates(t *testing.T) {
 			t.Fatalf("unknown published GPU: %s", row.GPU)
 		}
 		for _, model := range row.Corunners {
-			c.pods = append(c.pods, placement{workload: workload{model, defaultContext}})
+			c.pods = append(c.pods, placement{workload: workload{model: model, context: defaultContext}})
 		}
-		_, err := rankCandidate(profiles, c, workload{row.Model, defaultContext},
+		_, err := rankCandidate(profiles, c, workload{model: row.Model, context: defaultContext},
 			func(model, gpu string, peers []string) (performance, error) {
 				value, _, err := profiles.speed(model, gpu, peers)
 				return value, err
@@ -65,7 +65,7 @@ func TestPublishedProfileAndServingTemplates(t *testing.T) {
 			t.Fatal(err)
 		}
 		work, err := parsePod(&pod)
-		if err != nil || work != (workload{model, defaultContext}) || gpuRequest(&pod) != 1 {
+		if err != nil || work != (workload{model: model, context: defaultContext}) || gpuRequest(&pod) != 1 {
 			t.Fatalf("serving template %s: workload=%v GPU=%d error=%v", filename, work, gpuRequest(&pod), err)
 		}
 		for gpu := range memories {

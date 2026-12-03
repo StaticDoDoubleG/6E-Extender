@@ -221,7 +221,8 @@ def run_s3(out, cluster, plan, port, targets=None, *, run_id=None):
                     events.append(entry)
                     write_json(folder / "lifecycle.json", events)
                     if event["action"] == "create":
-                        manifest = render_round_pod(cluster, plan, pod, meta["run_id"], name)
+                        manifest = render_round_pod(cluster, plan, pod, meta["run_id"], name,
+                                                    event["requests_per_second"][pod["name"]])
                         write_json(step / "manifest.json", manifest)
                         meta["planned_pods"][name] = pod
                         meta["expected"][name] = "ready"

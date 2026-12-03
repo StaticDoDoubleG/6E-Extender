@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	v1 "k8s.io/api/core/v1"
@@ -90,7 +91,8 @@ func (s *server) candidateLocked(name string, exclude types.UID) (candidate, err
 		entry := s.ledger[uid]
 		if uid != exclude && entry.Node == name && entry.State != released {
 			c.usedSlots += entry.GPUSlots
-			c.pods = append(c.pods, placement{workload: workload{entry.Model, entry.Context}, vram: entry.VRAM})
+			c.pods = append(c.pods, placement{workload: workload{model: entry.Model, context: entry.Context,
+				rate: s.plannedRateLocked(entry)}, vram: entry.VRAM})
 		}
 	}
 	return c, nil
@@ -466,4 +468,58 @@ func (s *server) runRecovery(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// plannedRateLocked reads the planned request rate of a ledger entry's live Pod.
+// The ledger does not persist rates, so a Pod absent from the cache counts as no load.
+func (s *server) plannedRateLocked(entry ledgerEntry) float64 {
+	if s.pods == nil {
+		return 0
+	}
+	value, exists, _ := s.pods.GetByKey(entry.Namespace + "/" + entry.Name)
+	if !exists {
+		return 0
+	}
+	pod := value.(*v1.Pod)
+	if pod.UID != entry.UID {
+		return 0
+	}
+	rate, err := requestRate(pod)
+	if err != nil {
+		return 0
+	}
+	return rate
+}
+
+// pendingP2 lists P2 model Pods that still wait for a node, excluding one UID and
+// Pods already reserved in the ledger, which candidates count on their node.
+func (s *server) pendingP2(exclude types.UID) []workload {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var result []workload
+	if s.pods == nil {
+		return result
+	}
+	values := s.pods.List()
+	pods := make([]*v1.Pod, 0, len(values))
+	for _, value := range values {
+		pods = append(pods, value.(*v1.Pod))
+	}
+	// Keep the stranded count independent of cache iteration order.
+	slices.SortFunc(pods, func(a, b *v1.Pod) int { return strings.Compare(string(a.UID), string(b.UID)) })
+	for _, pod := range pods {
+		if pod.UID == exclude || pod.Spec.SchedulerName != "sched-p2" || pod.Spec.NodeName != "" ||
+			pod.DeletionTimestamp != nil || terminated(pod) {
+			continue
+		}
+		if entry, known := s.ledger[pod.UID]; known && entry.State != released {
+			continue
+		}
+		work, err := parsePod(pod)
+		if err != nil || work.model == "" {
+			continue
+		}
+		result = append(result, work)
+	}
+	return result
 }

@@ -9,14 +9,16 @@ import csv
 import json
 from pathlib import Path
 
-# Kubernetes node name -> profile GPU name used as the key of plan["gpu_capacity_tok_s"].
+from core import plan_gpu_capacity
+
+# Kubernetes node name -> profile GPU name used as the key of the plan's GPU capacity.
 NODE_GPU = {"gpu-3070": "rtx3070", "gpu-3050": "rtx3050-6g", "gpu-1050ti": "gtx1050ti"}
 FIELDS = ("run_id", "config", "seed", "rho", "gpu_set", "util_max_min_ratio",
           "util_rtx3070", "util_rtx3050-6g", "util_gtx1050ti")
 
 
 def round_utilization(meta, plan, requests):
-    capacity = plan["gpu_capacity_tok_s"]
+    capacity, unit = plan_gpu_capacity(plan)
     node_of = {name: state["node"] for name, state in meta["pods"].items() if state and state.get("node")}
     tokens = dict.fromkeys(capacity, 0)
     for row in requests:
@@ -25,7 +27,8 @@ def round_utilization(meta, plan, requests):
         gpu = NODE_GPU.get(node_of.get(row["actual_pod"]))
         if gpu not in tokens:
             raise ValueError(f"{meta['run_id']}: request served outside the planned GPUs: {row['actual_pod']}")
-        tokens[gpu] += row["output_tokens"]
+        # req/s plans count completed requests; older tok/s plans count output tokens.
+        tokens[gpu] += 1 if unit == "req/s" else row["output_tokens"]
     util = {gpu: tokens[gpu] / plan["measure_s"] / capacity[gpu] for gpu in capacity}
     low = min(util.values())
     # A GPU with no completed request makes the ratio unbounded; leave it empty and keep per-GPU values.

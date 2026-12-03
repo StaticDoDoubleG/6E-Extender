@@ -1,6 +1,7 @@
 """Collect completed physical GPU rounds into the shared results CSV."""
 import csv
 
+from core import plan_gpu_capacity
 from storage import output_lock, read_json, write_csv
 
 FIELDS = ("run_id", "config", "scenario", "seed", "rho", "gpu_set", "pods_planned",
@@ -10,7 +11,7 @@ SCENARIOS = {"s1_deployment": "S1", "s2_load": "S2", "s3_load": "S3", "s5_load":
 
 
 def gpu_set_from_plan(plan):
-    devices = plan.get("gpu_capacity_tok_s", {})
+    devices, _ = plan_gpu_capacity(plan)
     if isinstance(devices, dict) and len(devices) in (2, 3):
         return f"{len(devices)}gpu"
     return None

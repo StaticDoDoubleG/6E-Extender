@@ -33,6 +33,7 @@ llama-server -m <모델> -c <컨텍스트 길이> -np 4 -ngl all --fit off -fa o
 - 이름 5개: `sched-b1`, `sched-b2`, `sched-b3`, `sched-p1`, `sched-p2`
 - 평가는 실험 파드의 `schedulerName`으로 방식을 고른다. B2는 배치 규칙(nodeAffinity, PodTopologySpread), B3는 `fdda.io/vram-mib` 요청이 파드 템플릿에 추가로 들어간다.
 - 띄우는 스케줄러는 3개(A: b1·b2·b3 / B: p1 / C: p2).
+- `fdda.io/request-rate` annotation: Pod의 계획 요청률(req/s), S2·S3·S5에서 하네스가 설정, 없으면 0으로 본다.
 
 ---
 
@@ -47,3 +48,4 @@ llama-server -m <모델> -c <컨텍스트 길이> -np 4 -ngl all --fit off -fa o
 | 날짜 | 약속 | 내용 | 합의자 |
 |---|---|---|---|
 | (초안) | A·B·C | 최초 작성 | |
+| 2026-12-03 | B | `cap_rps` 추가: 실험 요청 형태(입력 128~512 토큰 ID, 출력 256, `ignore_eos`, `cache_prompt` false)로 파드마다 동시 4개를 포화시켰을 때의 초당 성공 요청 수. ctx 4096 성능 행에만 채우고 VRAM만 잰 행은 null. 같은 측정으로 `tok_per_s`·`tpot_ms`·`ttft_ms`도 다시 잼. 이전 표는 `data/profiles/profile-v1.json` | |

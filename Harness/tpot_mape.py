@@ -15,6 +15,8 @@ import json
 import statistics
 from pathlib import Path
 
+from core import plan_gpu_capacity
+
 from node_utilization import NODE_GPU
 
 
@@ -70,7 +72,7 @@ def collect(out):
             profiles[plan["profile"]] = json.loads(Path(plan["profile"]).read_text(encoding="utf-8"))
         with (raw / "requests.jsonl").open(encoding="utf-8") as source:
             requests = [json.loads(line) for line in source if line.strip()]
-        group = groups[(meta["config"], f"{len(plan['gpu_capacity_tok_s'])}gpu", meta["rho"])]
+        group = groups[(meta["config"], f"{len(plan_gpu_capacity(plan)[0])}gpu", meta["rho"])]
         pods = round_errors(meta, requests, profiles[plan["profile"]])
         group["errors"] += [abs(m - p) / m for _, p, m, _ in pods]
         group["fallback"] += sum(f for *_, f in pods)

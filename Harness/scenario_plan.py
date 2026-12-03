@@ -27,7 +27,7 @@ def plan_churn(plan, settings, solo):
                 rng.shuffle(sources)
             pod = dict(sources.pop(), name=f"arrival-{index // 2 + 1}")
             active.append(pod)
-        rates = request_rates(active, solo, plan["capacity_tok_s"], plan["rho"])
+        rates = request_rates(active, solo, plan["capacity_rps"], plan["rho"])
         events.append(dict(at_s=at, action=action, pod=pod, requests_per_second=rates))
     plan["events"] = events
     # Observe the final arrival for one further mean interval.

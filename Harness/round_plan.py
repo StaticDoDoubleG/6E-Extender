@@ -21,7 +21,10 @@ def profile_capacity(rows, gpus):
         speeds = groups[row["gpu"], group]
         if model in speeds:
             raise ValueError(f"Duplicate profile row for {model} in {group}")
-        speeds[model] = positive_number(row.get("tok_per_s"), f"{row['gpu']} {group} {model} tok_per_s")
+        if row.get("cap_rps") is None:
+            # No silent fallback to the old tok_per_s / 256 definition.
+            raise ValueError(f"Profile lacks cap_rps: {row['gpu']} {group} {model}")
+        speeds[model] = positive_number(row["cap_rps"], f"{row['gpu']} {group} {model} cap_rps")
     peaks = {}
     for gpu in gpus:
         for model in MODELS:
@@ -115,7 +118,7 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
                 config=config, scenario=scenario, seed=seed, rho=rho, **({"s1_matrix": True} if s1_matrix else {}),
                 **({"s2_matrix": True} if s2_matrix else {}), warmup_s=warmup,
                 measure_s=measure, profile=str(profile), profile_sha256=file_hash(profile),
-                gpu_capacity_tok_s=peaks, capacity_tok_s=sum(peaks.values()), pods=pods,
+                gpu_capacity_rps=peaks, capacity_rps=sum(peaks.values()), pods=pods,
                 requests_per_second=rates, **({"allowed_nodes": allowed_nodes} if allowed_nodes else {}))
 
     if scenario in ("S3", "S5"):

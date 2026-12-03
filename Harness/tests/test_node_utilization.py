@@ -18,6 +18,11 @@ class NodeUtilizationTests(unittest.TestCase):
         self.assertEqual(util, {"rtx3070": 0.2, "rtx3050-6g": 0.2})
         self.assertEqual(ratio, 1.0)
 
+    def test_req_per_s_plan_counts_requests(self):
+        plan = dict(measure_s=100, gpu_capacity_rps={"rtx3070": .04, "rtx3050-6g": .01})
+        _, util = round_utilization(META, plan, [request("a"), request("a"), request("b")])
+        self.assertEqual(util, {"rtx3070": 0.5, "rtx3050-6g": 1.0})
+
     def test_idle_gpu_leaves_ratio_empty(self):
         ratio, util = round_utilization(META, PLAN, [request("a")])
         self.assertIsNone(ratio)

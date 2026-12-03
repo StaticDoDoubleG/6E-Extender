@@ -203,6 +203,9 @@ func (s *server) prioritize(args ext.ExtenderArgs) (ext.HostPriorityList, error)
 	}
 	candidates, _ := s.candidates(*args.NodeNames, args.Pod.UID)
 	p := *s.table.Load()
+	// The stranded check needs every GPU node, not only those Filter passed.
+	everyNode, _ := s.candidates(s.nodes.ListKeys(), args.Pod.UID)
+	waiting := s.pendingP2(args.Pod.UID)
 	ranks := make([]rank, 0, len(*args.NodeNames))
 	for _, name := range *args.NodeNames {
 		c, ok := candidates[name]
@@ -214,6 +217,7 @@ func (s *server) prioritize(args ext.ExtenderArgs) (ext.HostPriorityList, error)
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		r.host = name
+		r.stranded = strandedAfter(p, everyNode, name, work, waiting)
 		ranks = append(ranks, r)
 	}
 	return scoreRanks(ranks), nil

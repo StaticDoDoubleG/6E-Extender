@@ -1,7 +1,9 @@
 """Build experiment Pod manifests and submit them for batch deployment."""
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
+from core import positive_number
 from pod_batch import PERFORMANCE_FIELDS, deploy_batch
 from pod_template import load_pod_template
 from storage import timestamp
@@ -19,7 +21,7 @@ def deploy_s1(out, cluster, plan, *, run_id=None):
     return deploy_round(out, cluster, plan, run_id=run_id)
 
 
-def render_round_pod(cluster, plan, pod, run_id, name):
+def render_round_pod(cluster, plan, pod, run_id, name, rate=None):
     namespace = cluster.experiment_namespace
     manifest = load_pod_template(Path(pod["template"]), namespace, name, plan["scheduler_name"])
     manifest["metadata"]["labels"]["harness-run"] = run_id
@@ -49,6 +51,13 @@ def render_round_pod(cluster, plan, pod, run_id, name):
             raise ValueError("The B3 model template requires a container named llama")
         for field in ("requests", "limits"):
             server.setdefault("resources", {}).setdefault(field, {})["fdda.io/vram-mib"] = str(pod["vram_mib"])
+    if plan["scenario"] in ("S2", "S3", "S5"):
+        # Contract C: the Extender reads each Pod's planned request rate (req/s).
+        # S3 arrivals pass the rate of their create event; others use the round plan.
+        rate = plan["requests_per_second"][pod["name"]] if rate is None else rate
+        rate = positive_number(rate, f"rate[{pod['name']}]")
+        manifest["metadata"]["annotations"] = {**manifest["metadata"].get("annotations", {}),
+                                               "fdda.io/request-rate": format(Decimal(repr(float(rate))), "f")}
     if plan.get("allowed_nodes"):
         spec = manifest["spec"]
         if spec.get("nodeName"):

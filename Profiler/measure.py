@@ -3,6 +3,8 @@
 
 파드(URL)마다 동시 요청 conc개를 secs초 동안 계속 보내고 파드별로 집계한다.
 - tok_per_s: 성공 요청의 predicted_n 합 / 경과 시간 (동시 요청 4개 합계)
+- req_per_s: 성공 요청 수 / 경과 시간 (약속 B cap_rps)
+- 요청 형태: 실험 하네스와 같음(입력 128~512 토큰 ID, 출력 256, ignore_eos, cache_prompt false)
 - tpot: 서버 timings.predicted_per_token_ms (1/tok_per_s 아님)
 - ttft: 스트리밍 응답에서 첫 글자가 올 때까지 클라이언트 측 시간
 
@@ -11,6 +13,7 @@
 import argparse
 import json
 import math
+import random
 import threading
 import time
 import urllib.request
@@ -60,29 +63,42 @@ def stream_completion(url, body, timeout):
     return rec
 
 
-def run_load(targets, *, conc=4, secs=60, n_predict=128, prompt="Hello",
-             warmup_requests=2, request_timeout_s=600):
-    """targets: {key: base_url}. 반환: {key: summary dict}, 요청 원본 목록."""
-    body = {"prompt": prompt, "n_predict": n_predict, "ignore_eos": True,
-            "cache_prompt": False, "stream": True}
+def make_body(rng, *, input_tokens=(128, 512), token_ids=(1000, 9999), n_predict=256):
+    """실험 하네스(Harness/s2_load.py)와 같은 요청: 길이 균등분포의 토큰 ID 목록, 출력 고정."""
+    n = rng.randint(input_tokens[0], input_tokens[1])
+    return {"prompt": [rng.randint(token_ids[0], token_ids[1]) for _ in range(n)],
+            "n_predict": n_predict, "ignore_eos": True, "cache_prompt": False, "stream": True}
+
+
+def run_load(targets, *, conc=4, secs=60, n_predict=256, input_tokens=(128, 512),
+             token_ids=(1000, 9999), seed=0, warmup_requests=2, request_timeout_s=600):
+    """targets: {key: base_url}. 반환: {key: summary dict}, 요청 원본 목록, 경과 시간.
+
+    요청마다 random.Random(seed, 파드, 작업자, 순번)으로 입력을 새로 뽑는다(캐시 재사용 없음)."""
+    def body(key, worker, i):
+        return make_body(random.Random(f"{seed}:{key}:{worker}:{i}"), input_tokens=input_tokens,
+                         token_ids=token_ids, n_predict=n_predict)
+
     # 워밍업: 첫 요청 몇 개는 느리므로 버린다(파드마다 동시에).
-    warm = [threading.Thread(target=lambda u=u: [stream_completion(u, body, request_timeout_s)
-                                                 for _ in range(warmup_requests)])
-            for u in targets.values()]
+    warm = [threading.Thread(target=lambda k=k, u=u: [stream_completion(u, body(k, "warm", i), request_timeout_s)
+                                                      for i in range(warmup_requests)])
+            for k, u in targets.items()]
     [t.start() for t in warm]
     [t.join() for t in warm]
 
     records, lock = [], threading.Lock()
     stop = time.monotonic() + secs
 
-    def worker(key, url):
+    def worker(key, url, w):
+        i = 0
         while time.monotonic() < stop:
-            rec = stream_completion(url, body, request_timeout_s)
+            rec = stream_completion(url, body(key, w, i), request_timeout_s)
             rec["target"] = key
+            i += 1
             with lock:
                 records.append(rec)
 
-    threads = [threading.Thread(target=worker, args=(k, u)) for k, u in targets.items() for _ in range(conc)]
+    threads = [threading.Thread(target=worker, args=(k, u, w)) for k, u in targets.items() for w in range(conc)]
     t0 = time.monotonic()
     [t.start() for t in threads]
     [t.join() for t in threads]
@@ -96,6 +112,7 @@ def summarize(recs, wall):
         requests=len(recs), errors=len(recs) - len(ok),
         tokens=sum(r["predicted_n"] for r in ok), wall_s=round(wall, 3),
         tok_per_s=round(sum(r["predicted_n"] for r in ok) / wall, 2) if wall > 0 and ok else None,
+        req_per_s=round(len(ok) / wall, 4) if wall > 0 and ok else None,
         tpot_p50_ms=percentile([r["tpot_ms"] for r in ok], .5),
         tpot_p95_ms=percentile([r["tpot_ms"] for r in ok], .95),
         ttft_p95_ms=percentile([r["ttft_ms"] for r in ok], .95),
@@ -110,7 +127,7 @@ def main():
     ap.add_argument("--targets", required=True, help="base URL 목록, 쉼표 구분")
     ap.add_argument("--conc", type=int, default=4)
     ap.add_argument("--secs", type=float, default=60)
-    ap.add_argument("--n", type=int, default=128)
+    ap.add_argument("--n", type=int, default=256)
     a = ap.parse_args()
     urls = a.targets.split(",")
     result, _, _ = run_load({u: u.rstrip("/") for u in urls}, conc=a.conc, secs=a.secs, n_predict=a.n)

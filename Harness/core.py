@@ -64,14 +64,26 @@ def initial_pods():
             for model, count in zip(MODELS, (3, 2, 3)) for index in range(1, count + 1)]
 
 
-def request_rates(pods, solo_speeds, capacity, rho):
+def plan_gpu_capacity(plan):
+    """Return (per-GPU capacity, unit) of a round plan.
+
+    Plans made with cap_rps store req/s under gpu_capacity_rps. Earlier result
+    plans stored tok/s under gpu_capacity_tok_s; they are read for analysis only.
+    """
+    if "gpu_capacity_rps" in plan:
+        return plan["gpu_capacity_rps"], "req/s"
+    return plan.get("gpu_capacity_tok_s", {}), "tok/s"
+
+
+def request_rates(pods, solo_rates, capacity, rho):
+    """Split rho * capacity (req/s) across pods by each model's solo rtx3070 cap_rps."""
     positive_number(capacity, "capacity")
     positive_number(rho, "rho")
     if rho > 1 or not pods or len({p["name"] for p in pods}) != len(pods):
         raise ValueError("Require rho <= 1 and a non-empty list of uniquely named pods")
-    weights = [positive_number(solo_speeds[p["model"]], p["model"]) for p in pods]
+    weights = [positive_number(solo_rates[p["model"]], p["model"]) for p in pods]
     # Planned pods, including non-running ones, remain in the offered-load denominator.
-    return {p["name"]: rho * capacity * weight / sum(weights) / 256
+    return {p["name"]: rho * capacity * weight / sum(weights)
             for p, weight in zip(pods, weights)}
 
 
