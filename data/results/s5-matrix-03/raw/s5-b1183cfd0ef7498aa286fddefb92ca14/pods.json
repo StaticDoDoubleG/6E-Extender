@@ -1,0 +1,2932 @@
+[
+  {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+      "annotations": {
+        "fdda.io/request-rate": "0.5498805974057858"
+      },
+      "creationTimestamp": "2026-12-03T11:21:14Z",
+      "generation": 1,
+      "labels": {
+        "app": "serving",
+        "harness-run": "s5-b1183cfd0ef7498aa286fddefb92ca14",
+        "model": "qwen2.5-1.5b"
+      },
+      "name": "s5-b1183cfd0ef7498aa286fddefb92ca14-1",
+      "namespace": "exp",
+      "resourceVersion": "1683052",
+      "uid": "9a7c9298-4c8d-42ff-b3e0-f741ed6ea596"
+    },
+    "spec": {
+      "affinity": {
+        "nodeAffinity": {
+          "requiredDuringSchedulingIgnoredDuringExecution": {
+            "nodeSelectorTerms": [
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3070"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3050"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-1050ti"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "containers": [
+        {
+          "args": [
+            "-m",
+            "/models/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            "-c",
+            "4096",
+            "-np",
+            "4",
+            "-ngl",
+            "all",
+            "--fit",
+            "off",
+            "-fa",
+            "on",
+            "-ub",
+            "512",
+            "--metrics",
+            "--cache-ram",
+            "0",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8080"
+          ],
+          "image": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "imagePullPolicy": "IfNotPresent",
+          "name": "llama",
+          "ports": [
+            {
+              "containerPort": 8080,
+              "name": "http",
+              "protocol": "TCP"
+            }
+          ],
+          "readinessProbe": {
+            "failureThreshold": 600,
+            "httpGet": {
+              "path": "/health",
+              "port": 8080,
+              "scheme": "HTTP"
+            },
+            "periodSeconds": 2,
+            "successThreshold": 1,
+            "timeoutSeconds": 1
+          },
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "terminationMessagePath": "/dev/termination-log",
+          "terminationMessagePolicy": "File",
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-wf2zn",
+              "readOnly": true
+            }
+          ]
+        }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "enableServiceLinks": true,
+      "nodeName": "gpu-3050",
+      "preemptionPolicy": "PreemptLowerPriority",
+      "priority": 0,
+      "restartPolicy": "Never",
+      "schedulerName": "sched-b2",
+      "securityContext": {},
+      "serviceAccount": "default",
+      "serviceAccountName": "default",
+      "terminationGracePeriodSeconds": 30,
+      "tolerations": [
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/not-ready",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        },
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/unreachable",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        }
+      ],
+      "topologySpreadConstraints": [
+        {
+          "labelSelector": {
+            "matchLabels": {
+              "model": "qwen2.5-1.5b"
+            }
+          },
+          "maxSkew": 1,
+          "topologyKey": "kubernetes.io/hostname",
+          "whenUnsatisfiable": "DoNotSchedule"
+        }
+      ],
+      "volumes": [
+        {
+          "name": "models",
+          "persistentVolumeClaim": {
+            "claimName": "model-store"
+          }
+        },
+        {
+          "name": "kube-api-access-wf2zn",
+          "projected": {
+            "defaultMode": 420,
+            "sources": [
+              {
+                "serviceAccountToken": {
+                  "expirationSeconds": 3607,
+                  "path": "token"
+                }
+              },
+              {
+                "configMap": {
+                  "items": [
+                    {
+                      "key": "ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ],
+                  "name": "kube-root-ca.crt"
+                }
+              },
+              {
+                "downwardAPI": {
+                  "items": [
+                    {
+                      "fieldRef": {
+                        "apiVersion": "v1",
+                        "fieldPath": "metadata.namespace"
+                      },
+                      "path": "namespace"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "status": {
+      "allocatedResources": {
+        "cpu": "500m",
+        "memory": "1Gi",
+        "nvidia.com/gpu": "1"
+      },
+      "conditions": [
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:15Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodReadyToStartContainers"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Initialized"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:17Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:17Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "ContainersReady"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodScheduled"
+        }
+      ],
+      "containerStatuses": [
+        {
+          "allocatedResources": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "nvidia.com/gpu": "1"
+          },
+          "allocatedResourcesStatus": [
+            {
+              "name": "nvidia.com/gpu",
+              "resources": [
+                {
+                  "health": "Healthy",
+                  "resourceID": "GPU-e433418c-52ad-e891-78cd-ec69fc18c306::2"
+                }
+              ]
+            }
+          ],
+          "containerID": "containerd://64b967cf038c05236cb82046afaa8bfc671f06c5691729b2ca09c0985f670567",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "imageID": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "lastState": {},
+          "name": "llama",
+          "ready": true,
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "restartCount": 0,
+          "started": true,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-03T11:21:15Z"
+            }
+          },
+          "user": {
+            "linux": {
+              "gid": 0,
+              "supplementalGroups": [
+                0
+              ],
+              "uid": 0
+            }
+          },
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-wf2zn",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            }
+          ]
+        }
+      ],
+      "hostIP": "10.77.50.12",
+      "hostIPs": [
+        {
+          "ip": "10.77.50.12"
+        }
+      ],
+      "observedGeneration": 1,
+      "phase": "Running",
+      "podIP": "10.42.1.236",
+      "podIPs": [
+        {
+          "ip": "10.42.1.236"
+        }
+      ],
+      "qosClass": "Burstable",
+      "resources": {
+        "limits": {
+          "memory": "2Gi"
+        },
+        "requests": {
+          "cpu": "489m",
+          "memory": "1Gi"
+        }
+      },
+      "startTime": "2026-12-03T11:21:14Z"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+      "annotations": {
+        "fdda.io/request-rate": "0.896450309750808"
+      },
+      "creationTimestamp": "2026-12-03T11:21:14Z",
+      "generation": 1,
+      "labels": {
+        "app": "serving",
+        "harness-run": "s5-b1183cfd0ef7498aa286fddefb92ca14",
+        "model": "qwen2.5-0.5b"
+      },
+      "name": "s5-b1183cfd0ef7498aa286fddefb92ca14-2",
+      "namespace": "exp",
+      "resourceVersion": "1683059",
+      "uid": "e90f7a81-e57d-4d29-8a62-857751161404"
+    },
+    "spec": {
+      "affinity": {
+        "nodeAffinity": {
+          "requiredDuringSchedulingIgnoredDuringExecution": {
+            "nodeSelectorTerms": [
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3070"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3050"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-1050ti"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "containers": [
+        {
+          "args": [
+            "-m",
+            "/models/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            "-c",
+            "4096",
+            "-np",
+            "4",
+            "-ngl",
+            "all",
+            "--fit",
+            "off",
+            "-fa",
+            "on",
+            "-ub",
+            "512",
+            "--metrics",
+            "--cache-ram",
+            "0",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8080"
+          ],
+          "image": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "imagePullPolicy": "IfNotPresent",
+          "name": "llama",
+          "ports": [
+            {
+              "containerPort": 8080,
+              "name": "http",
+              "protocol": "TCP"
+            }
+          ],
+          "readinessProbe": {
+            "failureThreshold": 600,
+            "httpGet": {
+              "path": "/health",
+              "port": 8080,
+              "scheme": "HTTP"
+            },
+            "periodSeconds": 2,
+            "successThreshold": 1,
+            "timeoutSeconds": 1
+          },
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "terminationMessagePath": "/dev/termination-log",
+          "terminationMessagePolicy": "File",
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-rwvcz",
+              "readOnly": true
+            }
+          ]
+        }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "enableServiceLinks": true,
+      "nodeName": "gpu-3070",
+      "preemptionPolicy": "PreemptLowerPriority",
+      "priority": 0,
+      "restartPolicy": "Never",
+      "schedulerName": "sched-b2",
+      "securityContext": {},
+      "serviceAccount": "default",
+      "serviceAccountName": "default",
+      "terminationGracePeriodSeconds": 30,
+      "tolerations": [
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/not-ready",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        },
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/unreachable",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        }
+      ],
+      "topologySpreadConstraints": [
+        {
+          "labelSelector": {
+            "matchLabels": {
+              "model": "qwen2.5-0.5b"
+            }
+          },
+          "maxSkew": 1,
+          "topologyKey": "kubernetes.io/hostname",
+          "whenUnsatisfiable": "DoNotSchedule"
+        }
+      ],
+      "volumes": [
+        {
+          "name": "models",
+          "persistentVolumeClaim": {
+            "claimName": "model-store"
+          }
+        },
+        {
+          "name": "kube-api-access-rwvcz",
+          "projected": {
+            "defaultMode": 420,
+            "sources": [
+              {
+                "serviceAccountToken": {
+                  "expirationSeconds": 3607,
+                  "path": "token"
+                }
+              },
+              {
+                "configMap": {
+                  "items": [
+                    {
+                      "key": "ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ],
+                  "name": "kube-root-ca.crt"
+                }
+              },
+              {
+                "downwardAPI": {
+                  "items": [
+                    {
+                      "fieldRef": {
+                        "apiVersion": "v1",
+                        "fieldPath": "metadata.namespace"
+                      },
+                      "path": "namespace"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "status": {
+      "allocatedResources": {
+        "cpu": "500m",
+        "memory": "1Gi",
+        "nvidia.com/gpu": "1"
+      },
+      "conditions": [
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:15Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodReadyToStartContainers"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Initialized"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:16Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:16Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "ContainersReady"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodScheduled"
+        }
+      ],
+      "containerStatuses": [
+        {
+          "allocatedResources": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "nvidia.com/gpu": "1"
+          },
+          "allocatedResourcesStatus": [
+            {
+              "name": "nvidia.com/gpu",
+              "resources": [
+                {
+                  "health": "Healthy",
+                  "resourceID": "GPU-d547225c-4bc1-dd33-5c77-b4be169789f5::1"
+                }
+              ]
+            }
+          ],
+          "containerID": "containerd://65a58685bd78e03f13c182fe30a9881c373c9b7b44242c6922dbdd6017daca8c",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "imageID": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "lastState": {},
+          "name": "llama",
+          "ready": true,
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "restartCount": 0,
+          "started": true,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-03T11:21:15Z"
+            }
+          },
+          "user": {
+            "linux": {
+              "gid": 0,
+              "supplementalGroups": [
+                0
+              ],
+              "uid": 0
+            }
+          },
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-rwvcz",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            }
+          ]
+        }
+      ],
+      "hostIP": "10.77.50.11",
+      "hostIPs": [
+        {
+          "ip": "10.77.50.11"
+        }
+      ],
+      "observedGeneration": 1,
+      "phase": "Running",
+      "podIP": "10.42.0.214",
+      "podIPs": [
+        {
+          "ip": "10.42.0.214"
+        }
+      ],
+      "qosClass": "Burstable",
+      "resources": {
+        "limits": {
+          "memory": "2Gi"
+        },
+        "requests": {
+          "cpu": "489m",
+          "memory": "1Gi"
+        }
+      },
+      "startTime": "2026-12-03T11:21:14Z"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+      "annotations": {
+        "fdda.io/request-rate": "0.896450309750808"
+      },
+      "creationTimestamp": "2026-12-03T11:21:14Z",
+      "generation": 1,
+      "labels": {
+        "app": "serving",
+        "harness-run": "s5-b1183cfd0ef7498aa286fddefb92ca14",
+        "model": "qwen2.5-0.5b"
+      },
+      "name": "s5-b1183cfd0ef7498aa286fddefb92ca14-3",
+      "namespace": "exp",
+      "resourceVersion": "1683076",
+      "uid": "c8af4023-2820-4489-ba40-ff2acf7e71be"
+    },
+    "spec": {
+      "affinity": {
+        "nodeAffinity": {
+          "requiredDuringSchedulingIgnoredDuringExecution": {
+            "nodeSelectorTerms": [
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3070"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3050"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-1050ti"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "containers": [
+        {
+          "args": [
+            "-m",
+            "/models/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            "-c",
+            "4096",
+            "-np",
+            "4",
+            "-ngl",
+            "all",
+            "--fit",
+            "off",
+            "-fa",
+            "on",
+            "-ub",
+            "512",
+            "--metrics",
+            "--cache-ram",
+            "0",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8080"
+          ],
+          "image": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "imagePullPolicy": "IfNotPresent",
+          "name": "llama",
+          "ports": [
+            {
+              "containerPort": 8080,
+              "name": "http",
+              "protocol": "TCP"
+            }
+          ],
+          "readinessProbe": {
+            "failureThreshold": 600,
+            "httpGet": {
+              "path": "/health",
+              "port": 8080,
+              "scheme": "HTTP"
+            },
+            "periodSeconds": 2,
+            "successThreshold": 1,
+            "timeoutSeconds": 1
+          },
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "terminationMessagePath": "/dev/termination-log",
+          "terminationMessagePolicy": "File",
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-9qcvb",
+              "readOnly": true
+            }
+          ]
+        }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "enableServiceLinks": true,
+      "nodeName": "gpu-1050ti",
+      "preemptionPolicy": "PreemptLowerPriority",
+      "priority": 0,
+      "restartPolicy": "Never",
+      "schedulerName": "sched-b2",
+      "securityContext": {},
+      "serviceAccount": "default",
+      "serviceAccountName": "default",
+      "terminationGracePeriodSeconds": 30,
+      "tolerations": [
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/not-ready",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        },
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/unreachable",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        }
+      ],
+      "topologySpreadConstraints": [
+        {
+          "labelSelector": {
+            "matchLabels": {
+              "model": "qwen2.5-0.5b"
+            }
+          },
+          "maxSkew": 1,
+          "topologyKey": "kubernetes.io/hostname",
+          "whenUnsatisfiable": "DoNotSchedule"
+        }
+      ],
+      "volumes": [
+        {
+          "name": "models",
+          "persistentVolumeClaim": {
+            "claimName": "model-store"
+          }
+        },
+        {
+          "name": "kube-api-access-9qcvb",
+          "projected": {
+            "defaultMode": 420,
+            "sources": [
+              {
+                "serviceAccountToken": {
+                  "expirationSeconds": 3607,
+                  "path": "token"
+                }
+              },
+              {
+                "configMap": {
+                  "items": [
+                    {
+                      "key": "ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ],
+                  "name": "kube-root-ca.crt"
+                }
+              },
+              {
+                "downwardAPI": {
+                  "items": [
+                    {
+                      "fieldRef": {
+                        "apiVersion": "v1",
+                        "fieldPath": "metadata.namespace"
+                      },
+                      "path": "namespace"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "status": {
+      "allocatedResources": {
+        "cpu": "500m",
+        "memory": "1Gi",
+        "nvidia.com/gpu": "1"
+      },
+      "conditions": [
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:15Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodReadyToStartContainers"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Initialized"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:27Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:27Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "ContainersReady"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodScheduled"
+        }
+      ],
+      "containerStatuses": [
+        {
+          "allocatedResources": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "nvidia.com/gpu": "1"
+          },
+          "allocatedResourcesStatus": [
+            {
+              "name": "nvidia.com/gpu",
+              "resources": [
+                {
+                  "health": "Healthy",
+                  "resourceID": "GPU-c4cc66fa-d0e0-03be-ba19-b33947e1b541::1"
+                }
+              ]
+            }
+          ],
+          "containerID": "containerd://23453debb2a1f7b672aa9bdb08c5b0cc928dfb3c824fa07361d1f0f6e2fc6bef",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "imageID": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "lastState": {},
+          "name": "llama",
+          "ready": true,
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "restartCount": 0,
+          "started": true,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-03T11:21:15Z"
+            }
+          },
+          "user": {
+            "linux": {
+              "gid": 0,
+              "supplementalGroups": [
+                0
+              ],
+              "uid": 0
+            }
+          },
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-9qcvb",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            }
+          ]
+        }
+      ],
+      "hostIP": "10.77.50.13",
+      "hostIPs": [
+        {
+          "ip": "10.77.50.13"
+        }
+      ],
+      "observedGeneration": 1,
+      "phase": "Running",
+      "podIP": "10.42.2.102",
+      "podIPs": [
+        {
+          "ip": "10.42.2.102"
+        }
+      ],
+      "qosClass": "Burstable",
+      "resources": {
+        "limits": {
+          "memory": "2Gi"
+        },
+        "requests": {
+          "cpu": "489m",
+          "memory": "1Gi"
+        }
+      },
+      "startTime": "2026-12-03T11:21:14Z"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+      "annotations": {
+        "fdda.io/request-rate": "0.896450309750808"
+      },
+      "creationTimestamp": "2026-12-03T11:21:14Z",
+      "generation": 1,
+      "labels": {
+        "app": "serving",
+        "harness-run": "s5-b1183cfd0ef7498aa286fddefb92ca14",
+        "model": "qwen2.5-0.5b"
+      },
+      "name": "s5-b1183cfd0ef7498aa286fddefb92ca14-4",
+      "namespace": "exp",
+      "resourceVersion": "1683053",
+      "uid": "e60cdf2b-8754-4d21-b8af-c07ea60e28fd"
+    },
+    "spec": {
+      "affinity": {
+        "nodeAffinity": {
+          "requiredDuringSchedulingIgnoredDuringExecution": {
+            "nodeSelectorTerms": [
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3070"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3050"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-1050ti"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "containers": [
+        {
+          "args": [
+            "-m",
+            "/models/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            "-c",
+            "4096",
+            "-np",
+            "4",
+            "-ngl",
+            "all",
+            "--fit",
+            "off",
+            "-fa",
+            "on",
+            "-ub",
+            "512",
+            "--metrics",
+            "--cache-ram",
+            "0",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8080"
+          ],
+          "image": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "imagePullPolicy": "IfNotPresent",
+          "name": "llama",
+          "ports": [
+            {
+              "containerPort": 8080,
+              "name": "http",
+              "protocol": "TCP"
+            }
+          ],
+          "readinessProbe": {
+            "failureThreshold": 600,
+            "httpGet": {
+              "path": "/health",
+              "port": 8080,
+              "scheme": "HTTP"
+            },
+            "periodSeconds": 2,
+            "successThreshold": 1,
+            "timeoutSeconds": 1
+          },
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "terminationMessagePath": "/dev/termination-log",
+          "terminationMessagePolicy": "File",
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-5wl2x",
+              "readOnly": true
+            }
+          ]
+        }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "enableServiceLinks": true,
+      "nodeName": "gpu-3050",
+      "preemptionPolicy": "PreemptLowerPriority",
+      "priority": 0,
+      "restartPolicy": "Never",
+      "schedulerName": "sched-b2",
+      "securityContext": {},
+      "serviceAccount": "default",
+      "serviceAccountName": "default",
+      "terminationGracePeriodSeconds": 30,
+      "tolerations": [
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/not-ready",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        },
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/unreachable",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        }
+      ],
+      "topologySpreadConstraints": [
+        {
+          "labelSelector": {
+            "matchLabels": {
+              "model": "qwen2.5-0.5b"
+            }
+          },
+          "maxSkew": 1,
+          "topologyKey": "kubernetes.io/hostname",
+          "whenUnsatisfiable": "DoNotSchedule"
+        }
+      ],
+      "volumes": [
+        {
+          "name": "models",
+          "persistentVolumeClaim": {
+            "claimName": "model-store"
+          }
+        },
+        {
+          "name": "kube-api-access-5wl2x",
+          "projected": {
+            "defaultMode": 420,
+            "sources": [
+              {
+                "serviceAccountToken": {
+                  "expirationSeconds": 3607,
+                  "path": "token"
+                }
+              },
+              {
+                "configMap": {
+                  "items": [
+                    {
+                      "key": "ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ],
+                  "name": "kube-root-ca.crt"
+                }
+              },
+              {
+                "downwardAPI": {
+                  "items": [
+                    {
+                      "fieldRef": {
+                        "apiVersion": "v1",
+                        "fieldPath": "metadata.namespace"
+                      },
+                      "path": "namespace"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "status": {
+      "allocatedResources": {
+        "cpu": "500m",
+        "memory": "1Gi",
+        "nvidia.com/gpu": "1"
+      },
+      "conditions": [
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:15Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodReadyToStartContainers"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Initialized"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:17Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:17Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "ContainersReady"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodScheduled"
+        }
+      ],
+      "containerStatuses": [
+        {
+          "allocatedResources": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "nvidia.com/gpu": "1"
+          },
+          "allocatedResourcesStatus": [
+            {
+              "name": "nvidia.com/gpu",
+              "resources": [
+                {
+                  "health": "Healthy",
+                  "resourceID": "GPU-e433418c-52ad-e891-78cd-ec69fc18c306::0"
+                }
+              ]
+            }
+          ],
+          "containerID": "containerd://db2faf1f476b99cd5fe1c8cf5aea8f6513db13e6f2182bdcdf671274cf5a8c3b",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "imageID": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "lastState": {},
+          "name": "llama",
+          "ready": true,
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "restartCount": 0,
+          "started": true,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-03T11:21:15Z"
+            }
+          },
+          "user": {
+            "linux": {
+              "gid": 0,
+              "supplementalGroups": [
+                0
+              ],
+              "uid": 0
+            }
+          },
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-5wl2x",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            }
+          ]
+        }
+      ],
+      "hostIP": "10.77.50.12",
+      "hostIPs": [
+        {
+          "ip": "10.77.50.12"
+        }
+      ],
+      "observedGeneration": 1,
+      "phase": "Running",
+      "podIP": "10.42.1.237",
+      "podIPs": [
+        {
+          "ip": "10.42.1.237"
+        }
+      ],
+      "qosClass": "Burstable",
+      "resources": {
+        "limits": {
+          "memory": "2Gi"
+        },
+        "requests": {
+          "cpu": "489m",
+          "memory": "1Gi"
+        }
+      },
+      "startTime": "2026-12-03T11:21:14Z"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+      "annotations": {
+        "fdda.io/request-rate": "0.3683226253120013"
+      },
+      "creationTimestamp": "2026-12-03T11:21:14Z",
+      "generation": 1,
+      "labels": {
+        "app": "serving",
+        "harness-run": "s5-b1183cfd0ef7498aa286fddefb92ca14",
+        "model": "qwen2.5-3b"
+      },
+      "name": "s5-b1183cfd0ef7498aa286fddefb92ca14-5",
+      "namespace": "exp",
+      "resourceVersion": "1683058",
+      "uid": "fdcc562a-1a6e-41c7-ae78-68be20510de9"
+    },
+    "spec": {
+      "affinity": {
+        "nodeAffinity": {
+          "requiredDuringSchedulingIgnoredDuringExecution": {
+            "nodeSelectorTerms": [
+              {
+                "matchExpressions": [
+                  {
+                    "key": "nvidia.com/gpu.product",
+                    "operator": "In",
+                    "values": [
+                      "NVIDIA-GeForce-RTX-3070-SHARED",
+                      "NVIDIA-GeForce-RTX-3050-SHARED"
+                    ]
+                  }
+                ],
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3070"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchExpressions": [
+                  {
+                    "key": "nvidia.com/gpu.product",
+                    "operator": "In",
+                    "values": [
+                      "NVIDIA-GeForce-RTX-3070-SHARED",
+                      "NVIDIA-GeForce-RTX-3050-SHARED"
+                    ]
+                  }
+                ],
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3050"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchExpressions": [
+                  {
+                    "key": "nvidia.com/gpu.product",
+                    "operator": "In",
+                    "values": [
+                      "NVIDIA-GeForce-RTX-3070-SHARED",
+                      "NVIDIA-GeForce-RTX-3050-SHARED"
+                    ]
+                  }
+                ],
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-1050ti"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "containers": [
+        {
+          "args": [
+            "-m",
+            "/models/qwen2.5-3b-instruct-q4_k_m.gguf",
+            "-c",
+            "32768",
+            "-np",
+            "4",
+            "-ngl",
+            "all",
+            "--fit",
+            "off",
+            "-fa",
+            "on",
+            "-ub",
+            "512",
+            "--metrics",
+            "--cache-ram",
+            "0",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8080"
+          ],
+          "image": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "imagePullPolicy": "IfNotPresent",
+          "name": "llama",
+          "ports": [
+            {
+              "containerPort": 8080,
+              "name": "http",
+              "protocol": "TCP"
+            }
+          ],
+          "readinessProbe": {
+            "failureThreshold": 600,
+            "httpGet": {
+              "path": "/health",
+              "port": 8080,
+              "scheme": "HTTP"
+            },
+            "periodSeconds": 2,
+            "successThreshold": 1,
+            "timeoutSeconds": 1
+          },
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "terminationMessagePath": "/dev/termination-log",
+          "terminationMessagePolicy": "File",
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-ljmr8",
+              "readOnly": true
+            }
+          ]
+        }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "enableServiceLinks": true,
+      "nodeName": "gpu-3070",
+      "preemptionPolicy": "PreemptLowerPriority",
+      "priority": 0,
+      "restartPolicy": "Never",
+      "schedulerName": "sched-b2",
+      "securityContext": {},
+      "serviceAccount": "default",
+      "serviceAccountName": "default",
+      "terminationGracePeriodSeconds": 30,
+      "tolerations": [
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/not-ready",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        },
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/unreachable",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        }
+      ],
+      "topologySpreadConstraints": [
+        {
+          "labelSelector": {
+            "matchLabels": {
+              "model": "qwen2.5-3b"
+            }
+          },
+          "maxSkew": 1,
+          "topologyKey": "kubernetes.io/hostname",
+          "whenUnsatisfiable": "DoNotSchedule"
+        }
+      ],
+      "volumes": [
+        {
+          "name": "models",
+          "persistentVolumeClaim": {
+            "claimName": "model-store"
+          }
+        },
+        {
+          "name": "kube-api-access-ljmr8",
+          "projected": {
+            "defaultMode": 420,
+            "sources": [
+              {
+                "serviceAccountToken": {
+                  "expirationSeconds": 3607,
+                  "path": "token"
+                }
+              },
+              {
+                "configMap": {
+                  "items": [
+                    {
+                      "key": "ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ],
+                  "name": "kube-root-ca.crt"
+                }
+              },
+              {
+                "downwardAPI": {
+                  "items": [
+                    {
+                      "fieldRef": {
+                        "apiVersion": "v1",
+                        "fieldPath": "metadata.namespace"
+                      },
+                      "path": "namespace"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "status": {
+      "allocatedResources": {
+        "cpu": "500m",
+        "memory": "1Gi",
+        "nvidia.com/gpu": "1"
+      },
+      "conditions": [
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:15Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodReadyToStartContainers"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Initialized"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:17Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:17Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "ContainersReady"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodScheduled"
+        }
+      ],
+      "containerStatuses": [
+        {
+          "allocatedResources": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "nvidia.com/gpu": "1"
+          },
+          "allocatedResourcesStatus": [
+            {
+              "name": "nvidia.com/gpu",
+              "resources": [
+                {
+                  "health": "Healthy",
+                  "resourceID": "GPU-d547225c-4bc1-dd33-5c77-b4be169789f5::0"
+                }
+              ]
+            }
+          ],
+          "containerID": "containerd://df17d82ef8470170bed9e6beec3f3d3b12616b683ee4d6296cb620298b34135a",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "imageID": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "lastState": {},
+          "name": "llama",
+          "ready": true,
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "restartCount": 0,
+          "started": true,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-03T11:21:15Z"
+            }
+          },
+          "user": {
+            "linux": {
+              "gid": 0,
+              "supplementalGroups": [
+                0
+              ],
+              "uid": 0
+            }
+          },
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-ljmr8",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            }
+          ]
+        }
+      ],
+      "hostIP": "10.77.50.11",
+      "hostIPs": [
+        {
+          "ip": "10.77.50.11"
+        }
+      ],
+      "observedGeneration": 1,
+      "phase": "Running",
+      "podIP": "10.42.0.215",
+      "podIPs": [
+        {
+          "ip": "10.42.0.215"
+        }
+      ],
+      "qosClass": "Burstable",
+      "resources": {
+        "limits": {
+          "memory": "2Gi"
+        },
+        "requests": {
+          "cpu": "489m",
+          "memory": "1Gi"
+        }
+      },
+      "startTime": "2026-12-03T11:21:14Z"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+      "annotations": {
+        "fdda.io/request-rate": "0.3683226253120013"
+      },
+      "creationTimestamp": "2026-12-03T11:21:14Z",
+      "generation": 1,
+      "labels": {
+        "app": "serving",
+        "harness-run": "s5-b1183cfd0ef7498aa286fddefb92ca14",
+        "model": "qwen2.5-3b"
+      },
+      "name": "s5-b1183cfd0ef7498aa286fddefb92ca14-6",
+      "namespace": "exp",
+      "resourceVersion": "1683049",
+      "uid": "ca7d9aca-af48-43fe-90ae-4ef6f89c610b"
+    },
+    "spec": {
+      "affinity": {
+        "nodeAffinity": {
+          "requiredDuringSchedulingIgnoredDuringExecution": {
+            "nodeSelectorTerms": [
+              {
+                "matchExpressions": [
+                  {
+                    "key": "nvidia.com/gpu.product",
+                    "operator": "In",
+                    "values": [
+                      "NVIDIA-GeForce-RTX-3070-SHARED",
+                      "NVIDIA-GeForce-RTX-3050-SHARED"
+                    ]
+                  }
+                ],
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3070"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchExpressions": [
+                  {
+                    "key": "nvidia.com/gpu.product",
+                    "operator": "In",
+                    "values": [
+                      "NVIDIA-GeForce-RTX-3070-SHARED",
+                      "NVIDIA-GeForce-RTX-3050-SHARED"
+                    ]
+                  }
+                ],
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3050"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchExpressions": [
+                  {
+                    "key": "nvidia.com/gpu.product",
+                    "operator": "In",
+                    "values": [
+                      "NVIDIA-GeForce-RTX-3070-SHARED",
+                      "NVIDIA-GeForce-RTX-3050-SHARED"
+                    ]
+                  }
+                ],
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-1050ti"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "containers": [
+        {
+          "args": [
+            "-m",
+            "/models/qwen2.5-3b-instruct-q4_k_m.gguf",
+            "-c",
+            "32768",
+            "-np",
+            "4",
+            "-ngl",
+            "all",
+            "--fit",
+            "off",
+            "-fa",
+            "on",
+            "-ub",
+            "512",
+            "--metrics",
+            "--cache-ram",
+            "0",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8080"
+          ],
+          "image": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "imagePullPolicy": "IfNotPresent",
+          "name": "llama",
+          "ports": [
+            {
+              "containerPort": 8080,
+              "name": "http",
+              "protocol": "TCP"
+            }
+          ],
+          "readinessProbe": {
+            "failureThreshold": 600,
+            "httpGet": {
+              "path": "/health",
+              "port": 8080,
+              "scheme": "HTTP"
+            },
+            "periodSeconds": 2,
+            "successThreshold": 1,
+            "timeoutSeconds": 1
+          },
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "terminationMessagePath": "/dev/termination-log",
+          "terminationMessagePolicy": "File",
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-phll5",
+              "readOnly": true
+            }
+          ]
+        }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "enableServiceLinks": true,
+      "nodeName": "gpu-3050",
+      "preemptionPolicy": "PreemptLowerPriority",
+      "priority": 0,
+      "restartPolicy": "Never",
+      "schedulerName": "sched-b2",
+      "securityContext": {},
+      "serviceAccount": "default",
+      "serviceAccountName": "default",
+      "terminationGracePeriodSeconds": 30,
+      "tolerations": [
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/not-ready",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        },
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/unreachable",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        }
+      ],
+      "topologySpreadConstraints": [
+        {
+          "labelSelector": {
+            "matchLabels": {
+              "model": "qwen2.5-3b"
+            }
+          },
+          "maxSkew": 1,
+          "topologyKey": "kubernetes.io/hostname",
+          "whenUnsatisfiable": "DoNotSchedule"
+        }
+      ],
+      "volumes": [
+        {
+          "name": "models",
+          "persistentVolumeClaim": {
+            "claimName": "model-store"
+          }
+        },
+        {
+          "name": "kube-api-access-phll5",
+          "projected": {
+            "defaultMode": 420,
+            "sources": [
+              {
+                "serviceAccountToken": {
+                  "expirationSeconds": 3607,
+                  "path": "token"
+                }
+              },
+              {
+                "configMap": {
+                  "items": [
+                    {
+                      "key": "ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ],
+                  "name": "kube-root-ca.crt"
+                }
+              },
+              {
+                "downwardAPI": {
+                  "items": [
+                    {
+                      "fieldRef": {
+                        "apiVersion": "v1",
+                        "fieldPath": "metadata.namespace"
+                      },
+                      "path": "namespace"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "status": {
+      "allocatedResources": {
+        "cpu": "500m",
+        "memory": "1Gi",
+        "nvidia.com/gpu": "1"
+      },
+      "conditions": [
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:15Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodReadyToStartContainers"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Initialized"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:17Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:17Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "ContainersReady"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodScheduled"
+        }
+      ],
+      "containerStatuses": [
+        {
+          "allocatedResources": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "nvidia.com/gpu": "1"
+          },
+          "allocatedResourcesStatus": [
+            {
+              "name": "nvidia.com/gpu",
+              "resources": [
+                {
+                  "health": "Healthy",
+                  "resourceID": "GPU-e433418c-52ad-e891-78cd-ec69fc18c306::1"
+                }
+              ]
+            }
+          ],
+          "containerID": "containerd://c5c1fbd3d95fe5758613d4f098754d1495f624a3e23e7d2e17b3aeddcd5bd027",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "imageID": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "lastState": {},
+          "name": "llama",
+          "ready": true,
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "restartCount": 0,
+          "started": true,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-03T11:21:15Z"
+            }
+          },
+          "user": {
+            "linux": {
+              "gid": 0,
+              "supplementalGroups": [
+                0
+              ],
+              "uid": 0
+            }
+          },
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-phll5",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            }
+          ]
+        }
+      ],
+      "hostIP": "10.77.50.12",
+      "hostIPs": [
+        {
+          "ip": "10.77.50.12"
+        }
+      ],
+      "observedGeneration": 1,
+      "phase": "Running",
+      "podIP": "10.42.1.238",
+      "podIPs": [
+        {
+          "ip": "10.42.1.238"
+        }
+      ],
+      "qosClass": "Burstable",
+      "resources": {
+        "limits": {
+          "memory": "2Gi"
+        },
+        "requests": {
+          "cpu": "489m",
+          "memory": "1Gi"
+        }
+      },
+      "startTime": "2026-12-03T11:21:14Z"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+      "annotations": {
+        "fdda.io/request-rate": "0.3683226253120013"
+      },
+      "creationTimestamp": "2026-12-03T11:21:14Z",
+      "generation": 1,
+      "labels": {
+        "app": "serving",
+        "harness-run": "s5-b1183cfd0ef7498aa286fddefb92ca14",
+        "model": "qwen2.5-3b"
+      },
+      "name": "s5-b1183cfd0ef7498aa286fddefb92ca14-7",
+      "namespace": "exp",
+      "resourceVersion": "1683057",
+      "uid": "b147bd8c-1350-415c-8167-29df3c5acce4"
+    },
+    "spec": {
+      "affinity": {
+        "nodeAffinity": {
+          "requiredDuringSchedulingIgnoredDuringExecution": {
+            "nodeSelectorTerms": [
+              {
+                "matchExpressions": [
+                  {
+                    "key": "nvidia.com/gpu.product",
+                    "operator": "In",
+                    "values": [
+                      "NVIDIA-GeForce-RTX-3070-SHARED",
+                      "NVIDIA-GeForce-RTX-3050-SHARED"
+                    ]
+                  }
+                ],
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3070"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchExpressions": [
+                  {
+                    "key": "nvidia.com/gpu.product",
+                    "operator": "In",
+                    "values": [
+                      "NVIDIA-GeForce-RTX-3070-SHARED",
+                      "NVIDIA-GeForce-RTX-3050-SHARED"
+                    ]
+                  }
+                ],
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3050"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchExpressions": [
+                  {
+                    "key": "nvidia.com/gpu.product",
+                    "operator": "In",
+                    "values": [
+                      "NVIDIA-GeForce-RTX-3070-SHARED",
+                      "NVIDIA-GeForce-RTX-3050-SHARED"
+                    ]
+                  }
+                ],
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-1050ti"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "containers": [
+        {
+          "args": [
+            "-m",
+            "/models/qwen2.5-3b-instruct-q4_k_m.gguf",
+            "-c",
+            "32768",
+            "-np",
+            "4",
+            "-ngl",
+            "all",
+            "--fit",
+            "off",
+            "-fa",
+            "on",
+            "-ub",
+            "512",
+            "--metrics",
+            "--cache-ram",
+            "0",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8080"
+          ],
+          "image": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "imagePullPolicy": "IfNotPresent",
+          "name": "llama",
+          "ports": [
+            {
+              "containerPort": 8080,
+              "name": "http",
+              "protocol": "TCP"
+            }
+          ],
+          "readinessProbe": {
+            "failureThreshold": 600,
+            "httpGet": {
+              "path": "/health",
+              "port": 8080,
+              "scheme": "HTTP"
+            },
+            "periodSeconds": 2,
+            "successThreshold": 1,
+            "timeoutSeconds": 1
+          },
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "terminationMessagePath": "/dev/termination-log",
+          "terminationMessagePolicy": "File",
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-qtxcn",
+              "readOnly": true
+            }
+          ]
+        }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "enableServiceLinks": true,
+      "nodeName": "gpu-3070",
+      "preemptionPolicy": "PreemptLowerPriority",
+      "priority": 0,
+      "restartPolicy": "Never",
+      "schedulerName": "sched-b2",
+      "securityContext": {},
+      "serviceAccount": "default",
+      "serviceAccountName": "default",
+      "terminationGracePeriodSeconds": 30,
+      "tolerations": [
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/not-ready",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        },
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/unreachable",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        }
+      ],
+      "topologySpreadConstraints": [
+        {
+          "labelSelector": {
+            "matchLabels": {
+              "model": "qwen2.5-3b"
+            }
+          },
+          "maxSkew": 1,
+          "topologyKey": "kubernetes.io/hostname",
+          "whenUnsatisfiable": "DoNotSchedule"
+        }
+      ],
+      "volumes": [
+        {
+          "name": "models",
+          "persistentVolumeClaim": {
+            "claimName": "model-store"
+          }
+        },
+        {
+          "name": "kube-api-access-qtxcn",
+          "projected": {
+            "defaultMode": 420,
+            "sources": [
+              {
+                "serviceAccountToken": {
+                  "expirationSeconds": 3607,
+                  "path": "token"
+                }
+              },
+              {
+                "configMap": {
+                  "items": [
+                    {
+                      "key": "ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ],
+                  "name": "kube-root-ca.crt"
+                }
+              },
+              {
+                "downwardAPI": {
+                  "items": [
+                    {
+                      "fieldRef": {
+                        "apiVersion": "v1",
+                        "fieldPath": "metadata.namespace"
+                      },
+                      "path": "namespace"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "status": {
+      "allocatedResources": {
+        "cpu": "500m",
+        "memory": "1Gi",
+        "nvidia.com/gpu": "1"
+      },
+      "conditions": [
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:15Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodReadyToStartContainers"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Initialized"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:18Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:18Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "ContainersReady"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodScheduled"
+        }
+      ],
+      "containerStatuses": [
+        {
+          "allocatedResources": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "nvidia.com/gpu": "1"
+          },
+          "allocatedResourcesStatus": [
+            {
+              "name": "nvidia.com/gpu",
+              "resources": [
+                {
+                  "health": "Healthy",
+                  "resourceID": "GPU-d547225c-4bc1-dd33-5c77-b4be169789f5::3"
+                }
+              ]
+            }
+          ],
+          "containerID": "containerd://f5a1fcfceff61833a61ffa477ff6242b2b7fb9725bf1e641c1ef319c7856c825",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "imageID": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "lastState": {},
+          "name": "llama",
+          "ready": true,
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "restartCount": 0,
+          "started": true,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-03T11:21:15Z"
+            }
+          },
+          "user": {
+            "linux": {
+              "gid": 0,
+              "supplementalGroups": [
+                0
+              ],
+              "uid": 0
+            }
+          },
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-qtxcn",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            }
+          ]
+        }
+      ],
+      "hostIP": "10.77.50.11",
+      "hostIPs": [
+        {
+          "ip": "10.77.50.11"
+        }
+      ],
+      "observedGeneration": 1,
+      "phase": "Running",
+      "podIP": "10.42.0.216",
+      "podIPs": [
+        {
+          "ip": "10.42.0.216"
+        }
+      ],
+      "qosClass": "Burstable",
+      "resources": {
+        "limits": {
+          "memory": "2Gi"
+        },
+        "requests": {
+          "cpu": "489m",
+          "memory": "1Gi"
+        }
+      },
+      "startTime": "2026-12-03T11:21:14Z"
+    }
+  },
+  {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+      "annotations": {
+        "fdda.io/request-rate": "0.5498805974057858"
+      },
+      "creationTimestamp": "2026-12-03T11:21:14Z",
+      "generation": 1,
+      "labels": {
+        "app": "serving",
+        "harness-run": "s5-b1183cfd0ef7498aa286fddefb92ca14",
+        "model": "qwen2.5-1.5b"
+      },
+      "name": "s5-b1183cfd0ef7498aa286fddefb92ca14-8",
+      "namespace": "exp",
+      "resourceVersion": "1683081",
+      "uid": "f3390498-1b3b-47ca-beb4-ddbc08c4613b"
+    },
+    "spec": {
+      "affinity": {
+        "nodeAffinity": {
+          "requiredDuringSchedulingIgnoredDuringExecution": {
+            "nodeSelectorTerms": [
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3070"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-3050"
+                    ]
+                  }
+                ]
+              },
+              {
+                "matchFields": [
+                  {
+                    "key": "metadata.name",
+                    "operator": "In",
+                    "values": [
+                      "gpu-1050ti"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "containers": [
+        {
+          "args": [
+            "-m",
+            "/models/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            "-c",
+            "4096",
+            "-np",
+            "4",
+            "-ngl",
+            "all",
+            "--fit",
+            "off",
+            "-fa",
+            "on",
+            "-ub",
+            "512",
+            "--metrics",
+            "--cache-ram",
+            "0",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8080"
+          ],
+          "image": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "imagePullPolicy": "IfNotPresent",
+          "name": "llama",
+          "ports": [
+            {
+              "containerPort": 8080,
+              "name": "http",
+              "protocol": "TCP"
+            }
+          ],
+          "readinessProbe": {
+            "failureThreshold": 600,
+            "httpGet": {
+              "path": "/health",
+              "port": 8080,
+              "scheme": "HTTP"
+            },
+            "periodSeconds": 2,
+            "successThreshold": 1,
+            "timeoutSeconds": 1
+          },
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "terminationMessagePath": "/dev/termination-log",
+          "terminationMessagePolicy": "File",
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-5fk4p",
+              "readOnly": true
+            }
+          ]
+        }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "enableServiceLinks": true,
+      "nodeName": "gpu-1050ti",
+      "preemptionPolicy": "PreemptLowerPriority",
+      "priority": 0,
+      "restartPolicy": "Never",
+      "schedulerName": "sched-b2",
+      "securityContext": {},
+      "serviceAccount": "default",
+      "serviceAccountName": "default",
+      "terminationGracePeriodSeconds": 30,
+      "tolerations": [
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/not-ready",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        },
+        {
+          "effect": "NoExecute",
+          "key": "node.kubernetes.io/unreachable",
+          "operator": "Exists",
+          "tolerationSeconds": 300
+        }
+      ],
+      "topologySpreadConstraints": [
+        {
+          "labelSelector": {
+            "matchLabels": {
+              "model": "qwen2.5-1.5b"
+            }
+          },
+          "maxSkew": 1,
+          "topologyKey": "kubernetes.io/hostname",
+          "whenUnsatisfiable": "DoNotSchedule"
+        }
+      ],
+      "volumes": [
+        {
+          "name": "models",
+          "persistentVolumeClaim": {
+            "claimName": "model-store"
+          }
+        },
+        {
+          "name": "kube-api-access-5fk4p",
+          "projected": {
+            "defaultMode": 420,
+            "sources": [
+              {
+                "serviceAccountToken": {
+                  "expirationSeconds": 3607,
+                  "path": "token"
+                }
+              },
+              {
+                "configMap": {
+                  "items": [
+                    {
+                      "key": "ca.crt",
+                      "path": "ca.crt"
+                    }
+                  ],
+                  "name": "kube-root-ca.crt"
+                }
+              },
+              {
+                "downwardAPI": {
+                  "items": [
+                    {
+                      "fieldRef": {
+                        "apiVersion": "v1",
+                        "fieldPath": "metadata.namespace"
+                      },
+                      "path": "namespace"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "status": {
+      "allocatedResources": {
+        "cpu": "500m",
+        "memory": "1Gi",
+        "nvidia.com/gpu": "1"
+      },
+      "conditions": [
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:15Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodReadyToStartContainers"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Initialized"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:31Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:31Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "ContainersReady"
+        },
+        {
+          "lastProbeTime": null,
+          "lastTransitionTime": "2026-12-03T11:21:14Z",
+          "observedGeneration": 1,
+          "status": "True",
+          "type": "PodScheduled"
+        }
+      ],
+      "containerStatuses": [
+        {
+          "allocatedResources": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "nvidia.com/gpu": "1"
+          },
+          "allocatedResourcesStatus": [
+            {
+              "name": "nvidia.com/gpu",
+              "resources": [
+                {
+                  "health": "Healthy",
+                  "resourceID": "GPU-c4cc66fa-d0e0-03be-ba19-b33947e1b541::0"
+                }
+              ]
+            }
+          ],
+          "containerID": "containerd://a3eddeaba76c52652bd000fab78210b552db0f18262bd8faef9978259fec51f5",
+          "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "imageID": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+          "lastState": {},
+          "name": "llama",
+          "ready": true,
+          "resources": {
+            "limits": {
+              "memory": "2Gi",
+              "nvidia.com/gpu": "1"
+            },
+            "requests": {
+              "cpu": "500m",
+              "memory": "1Gi",
+              "nvidia.com/gpu": "1"
+            }
+          },
+          "restartCount": 0,
+          "started": true,
+          "state": {
+            "running": {
+              "startedAt": "2026-12-03T11:21:15Z"
+            }
+          },
+          "user": {
+            "linux": {
+              "gid": 0,
+              "supplementalGroups": [
+                0
+              ],
+              "uid": 0
+            }
+          },
+          "volumeMounts": [
+            {
+              "mountPath": "/models",
+              "name": "models",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            },
+            {
+              "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+              "name": "kube-api-access-5fk4p",
+              "readOnly": true,
+              "recursiveReadOnly": "Disabled"
+            }
+          ]
+        }
+      ],
+      "hostIP": "10.77.50.13",
+      "hostIPs": [
+        {
+          "ip": "10.77.50.13"
+        }
+      ],
+      "observedGeneration": 1,
+      "phase": "Running",
+      "podIP": "10.42.2.103",
+      "podIPs": [
+        {
+          "ip": "10.42.2.103"
+        }
+      ],
+      "qosClass": "Burstable",
+      "resources": {
+        "limits": {
+          "memory": "2Gi"
+        },
+        "requests": {
+          "cpu": "489m",
+          "memory": "1Gi"
+        }
+      },
+      "startTime": "2026-12-03T11:21:14Z"
+    }
+  }
+]

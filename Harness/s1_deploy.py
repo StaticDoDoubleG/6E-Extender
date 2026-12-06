@@ -21,7 +21,10 @@ def deploy_s1(out, cluster, plan, *, run_id=None):
     return deploy_round(out, cluster, plan, run_id=run_id)
 
 
-def render_round_pod(cluster, plan, pod, run_id, name, rate=None):
+BATCH_GATE = "fdda.io/batch"
+
+
+def render_round_pod(cluster, plan, pod, run_id, name, rate=None, gated=False):
     namespace = cluster.experiment_namespace
     manifest = load_pod_template(Path(pod["template"]), namespace, name, plan["scheduler_name"])
     manifest["metadata"]["labels"]["harness-run"] = run_id
@@ -58,6 +61,9 @@ def render_round_pod(cluster, plan, pod, run_id, name, rate=None):
         rate = positive_number(rate, f"rate[{pod['name']}]")
         manifest["metadata"]["annotations"] = {**manifest["metadata"].get("annotations", {}),
                                                "fdda.io/request-rate": format(Decimal(repr(float(rate))), "f")}
+    if gated:
+        # Hold the Pod until the whole batch exists, so P2 sees every pending Pod.
+        manifest["spec"].setdefault("schedulingGates", []).append({"name": BATCH_GATE})
     if plan.get("allowed_nodes"):
         spec = manifest["spec"]
         if spec.get("nodeName"):
@@ -88,7 +94,8 @@ def deploy_round(out, cluster, plan, workload=None, *, run_id=None):
     expected = {}
     for index, pod in enumerate(plan["pods"], start=1):
         name = f"{run_id}-{index}"
-        manifest = render_round_pod(cluster, plan, pod, run_id, name)
+        # S2/S3/S5 initial Pods are released together for every configuration.
+        manifest = render_round_pod(cluster, plan, pod, run_id, name, gated=scenario != "S1")
         manifests.append(manifest)
         expected[name] = "ready"
     meta = dict(schema_version=1, result_kind="s1_deployment" if workload is None else scenario.lower() + "_load", backend=cluster.backend,

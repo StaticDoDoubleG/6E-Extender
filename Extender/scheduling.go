@@ -56,8 +56,8 @@ func predictedVRAM(p profiles, c candidate, incoming workload) (int, error) {
 
 type rank struct {
 	host string
-	// stranded counts waiting P2 Pods that no node could hold after this placement.
-	stranded int
+	// future is the best completion with the waiting P2 Pods after this placement.
+	future outlook
 	// overloads counts Pods whose planned rate exceeds their profiled capacity.
 	overloads   int
 	violations  int
@@ -67,7 +67,7 @@ type rank struct {
 }
 
 func compareRanks(a, b rank) int {
-	if result := cmp.Compare(a.stranded, b.stranded); result != 0 {
+	if result := compareOutlooks(a.future, b.future); result != 0 {
 		return result
 	}
 	if result := cmp.Compare(a.overloads, b.overloads); result != 0 {
@@ -160,66 +160,137 @@ func (r *rank) addLoad(rate, capacity float64) {
 	r.load = max(r.load, utilization)
 }
 
-// strandedAfter places the incoming Pod on host and then the waiting Pods by
-// best-fit decreasing VRAM over all nodes. It returns how many waiting Pods fit nowhere.
-// The check uses the same VRAM, margin and GPU slot rules as Filter.
-func strandedAfter(p profiles, nodes map[string]candidate, host string, incoming workload, waiting []workload) int {
+// maxLookahead bounds the exhaustive completion search. Waiting Pods beyond it
+// (sorted by UID) are left out of the lookahead.
+const maxLookahead = 8
+
+// outlook is the best completion of the cluster after one placement choice.
+type outlook struct {
+	// stranded counts waiting P2 Pods that no node could hold.
+	stranded int
+	// overloads and load cover every Pod on every node in that completion.
+	overloads int
+	load      float64
+}
+
+func compareOutlooks(a, b outlook) int {
+	if result := cmp.Compare(a.stranded, b.stranded); result != 0 {
+		return result
+	}
+	if result := cmp.Compare(a.overloads, b.overloads); result != 0 {
+		return result
+	}
+	return cmp.Compare(a.load, b.load)
+}
+
+// lookahead places the incoming Pod on host and then searches every assignment of
+// the waiting Pods to nodes (or to no node). It returns the best completion by
+// stranded Pods, then overloaded Pods, then the highest utilization. VRAM, margin
+// and GPU slot rules are the same as Filter. Capacity uses the profile for each
+// node's final co-runner set; a Pod without rate or capacity adds no load.
+func lookahead(p profiles, nodes map[string]candidate, host string, incoming workload, waiting []workload) outlook {
 	type state struct {
 		candidate
 		used int
+		work []workload
 	}
-	states := make(map[string]*state, len(nodes))
 	names := make([]string, 0, len(nodes))
-	for name, c := range nodes {
-		used := 0
+	for name := range nodes {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	states := make([]*state, len(names))
+	hostIndex := -1
+	for i, name := range names {
+		c := nodes[name]
+		st := &state{candidate: c}
 		for _, pod := range c.pods {
 			vram := pod.vram
 			if vram == 0 {
 				vram, _ = p.vram(pod.model, c.gpu, pod.context)
 			}
-			used += vram + podMargin
+			st.used += vram + podMargin
+			st.work = append(st.work, pod.workload)
 		}
-		states[name] = &state{c, used}
-		names = append(names, name)
+		states[i] = st
+		if name == host {
+			hostIndex = i
+		}
 	}
-	slices.Sort(names)
-	place := func(name string, work workload) bool {
-		st := states[name]
+	if len(waiting) > maxLookahead {
+		waiting = waiting[:maxLookahead]
+	}
+	worst := outlook{stranded: len(waiting) + 1}
+	place := func(st *state, work workload) (int, bool) {
 		vram, err := p.vram(work.model, st.gpu, work.context)
 		if err != nil || !st.fitsSlots(1) || st.used+vram+podMargin > st.memory-nodeMargin {
-			return false
+			return 0, false
 		}
 		st.used += vram + podMargin
 		st.usedSlots++
-		return true
+		st.work = append(st.work, work)
+		return vram, true
 	}
-	if _, ok := states[host]; !ok || !place(host, incoming) {
-		return len(waiting) + 1
+	unplace := func(st *state, vram int) {
+		st.used -= vram + podMargin
+		st.usedSlots--
+		st.work = st.work[:len(st.work)-1]
 	}
-	// Largest first; the 3070 reference size orders models of every context alike.
-	order := slices.Clone(waiting)
-	size := func(w workload) int {
-		v, _ := p.vram(w.model, "rtx3070", w.context)
-		return v
+	if hostIndex < 0 {
+		return worst
 	}
-	slices.SortStableFunc(order, func(a, b workload) int { return cmp.Compare(size(b), size(a)) })
-	stranded := 0
-	for _, work := range order {
-		best, bestFree := "", 0
-		for _, name := range names {
-			st := states[name]
-			vram, err := p.vram(work.model, st.gpu, work.context)
-			if err != nil || !st.fitsSlots(1) {
-				continue
-			}
-			free := st.memory - nodeMargin - st.used - vram - podMargin
-			if free >= 0 && (best == "" || free < bestFree) {
-				best, bestFree = name, free
+	vram, ok := place(states[hostIndex], incoming)
+	if !ok {
+		return worst
+	}
+	defer unplace(states[hostIndex], vram)
+	evaluate := func(stranded int) outlook {
+		result := outlook{stranded: stranded}
+		for _, st := range states {
+			for i, work := range st.work {
+				if work.rate <= 0 {
+					continue
+				}
+				peers := make([]string, 0, len(st.work)-1)
+				for j, other := range st.work {
+					if j != i {
+						peers = append(peers, other.model)
+					}
+				}
+				slices.Sort(peers)
+				value, _, err := p.speed(work.model, st.gpu, peers)
+				if err != nil || value.cap <= 0 || math.IsInf(value.cap, 1) {
+					continue
+				}
+				utilization := work.rate / value.cap
+				if utilization > 1 {
+					result.overloads++
+				}
+				result.load = max(result.load, utilization)
 			}
 		}
-		if best == "" || !place(best, work) {
-			stranded++
-		}
+		return result
 	}
-	return stranded
+	best := worst
+	var search func(i, stranded int)
+	search = func(i, stranded int) {
+		if stranded > best.stranded {
+			return
+		}
+		if i == len(waiting) {
+			if current := evaluate(stranded); compareOutlooks(current, best) < 0 {
+				best = current
+			}
+			return
+		}
+		for _, st := range states {
+			if vram, ok := place(st, waiting[i]); ok {
+				search(i+1, stranded)
+				unplace(st, vram)
+			}
+		}
+		search(i+1, stranded+1)
+	}
+	search(0, 0)
+	return best
 }

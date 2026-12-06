@@ -115,6 +115,22 @@ def record_s1_outcome(folder, meta, timed_out):
         meta["placement_outcome"] = "ready"
 
 
+def release_gates(call, selector, manifests):
+    """Remove scheduling gates in manifest order once every gated Pod exists."""
+    gated = [m["metadata"]["name"] for m in manifests if m["spec"].get("schedulingGates")]
+    if not gated:
+        return
+    for _ in range(30):
+        pods = json.loads(call("get", "pods", *selector, "-o", "json"))["items"]
+        if set(gated) <= {p["metadata"]["name"] for p in pods}:
+            break
+        time.sleep(1)
+    else:
+        raise ValueError("Gated Pods were not all observed within 30 attempts")
+    for name in gated:
+        call("patch", "pod", name, "--type=json", "-p", '[{"op":"remove","path":"/spec/schedulingGates"}]')
+
+
 def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=None, workload=None):
     run_id, namespace, context = meta["run_id"], meta["namespace"], meta["context"]
     folder = out / "raw" / run_id
@@ -149,6 +165,7 @@ def deploy_batch(out, manifests, expected, meta, run_config, prepare=None, plan=
             before_metrics = extender_metrics.snapshot(call, folder, "before")
         attempted = True
         scoped("create", "-f", str(manifest_path))
+        release_gates(scoped, selector, manifests)
         deadline = time.monotonic() + 120
         while not snapshot(scoped, selector, folder, meta, expected):
             if time.monotonic() >= deadline:

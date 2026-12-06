@@ -58,6 +58,64 @@ class ClusterFixture:
         return ""
 
 
+class ReferenceRateTests(unittest.TestCase):
+    def test_reference_placement_keeps_every_pod_at_rho(self):
+        from round_plan import GPU_MEMORY_MIB, NODE_MARGIN_MIB, POD_MARGIN_MIB
+        rows = read_json(ROOT.parent / "data/profiles/profile.json")
+        vram = {(r["gpu"], r["model"], r["ctx"]): r["vram_mib"] for r in rows if not r["corunners"]}
+        for scenario, rho in (("s2", .9), ("s5", .6)):
+            a = plan(scenario, "p2")
+            pods = {p["name"]: p for p in a["pods"]}
+            placed = [n for names in a["reference_placement"].values() for n in names]
+            self.assertEqual(sorted(placed), sorted(pods))
+            for node, names in a["reference_placement"].items():
+                gpu = a["node_gpus"][node] if "node_gpus" in a else dict(zip(a["allowed_nodes"], ("rtx3070", "rtx3050-6g", "gtx1050ti")))[node]
+                self.assertLessEqual(len(names), 4)
+                used = sum(vram[gpu, pods[n]["model"], pods[n]["ctx"]] + POD_MARGIN_MIB for n in names)
+                self.assertLessEqual(used, GPU_MEMORY_MIB[gpu] - NODE_MARGIN_MIB)
+            for name, rate in a["requests_per_second"].items():
+                # No Pod is offered more than rho of its capacity in the reference placement.
+                self.assertLessEqual(rate / a["reference_cap_rps"][name], rho + 1e-9)
+                self.assertAlmostEqual(rate, rho * a["reference_cap_rps"][name])
+
+    def test_slow_gpu_pod_is_not_overloaded(self):
+        # Formerly a 3B Pod got 0.368 req/s while a solo 3B on the 1050 Ti serves 0.236.
+        a = plan("s5", "b1")
+        rows = read_json(ROOT.parent / "data/profiles/profile.json")
+        solo = {r["gpu"]: r["cap_rps"] for r in rows
+                if r["model"] == "qwen2.5-3b" and r["ctx"] == 4096 and not r["corunners"]}
+        for name in a["reference_placement"]["gpu-1050ti"]:
+            if name.startswith("qwen2.5-3b"):
+                self.assertLessEqual(a["requests_per_second"][name], .6 * solo["gtx1050ti"] + 1e-9)
+
+    def test_reference_rates_are_shared_by_configs(self):
+        rates = {c: plan("s5", c)["requests_per_second"] for c in ("b1", "b2", "b3", "p1", "p2")}
+        self.assertEqual(len({json.dumps(r, sort_keys=True) for r in rates.values()}), 1)
+
+
+class BatchGateTests(unittest.TestCase):
+    def test_initial_pods_are_gated_and_released_in_order(self):
+        from pod_batch import release_gates
+        a = plan("s5", "p2")
+        doc = render_round_pod(CLUSTER, a, a["pods"][0], "trial", "trial-1", gated=True)
+        self.assertEqual(doc["spec"]["schedulingGates"], [{"name": "fdda.io/batch"}])
+        self.assertNotIn("schedulingGates", render_round_pod(CLUSTER, a, a["pods"][0], "trial", "trial-1")["spec"])
+        manifests = [dict(metadata=dict(name=f"p{i}"), spec=dict(schedulingGates=[{"name": "fdda.io/batch"}]))
+                     for i in (2, 1, 3)]
+        calls = []
+        listed = iter([["p2"], ["p2", "p1", "p3"]])
+
+        def call(*args):
+            calls.append(args)
+            if args[0] == "get":
+                return json.dumps(dict(items=[dict(metadata=dict(name=n)) for n in next(listed)]))
+            return ""
+        with patch("pod_batch.time"):
+            release_gates(call, ("-l", "x"), manifests)
+        self.assertEqual([c[2] for c in calls if c[0] == "patch"], ["p2", "p1", "p3"])
+        self.assertEqual([c[0] for c in calls], ["get", "get", "patch", "patch", "patch"])
+
+
 class ScenarioTests(unittest.TestCase):
     def test_churn_schedule_and_requests(self):
         a = plan("s3", "b1")
@@ -76,7 +134,8 @@ class ScenarioTests(unittest.TestCase):
                 self.assertNotIn(e["pod"]["name"], active)
                 active.add(e["pod"]["name"])
             self.assertEqual(active, set(e["requests_per_second"]))
-            self.assertAlmostEqual(sum(e["requests_per_second"].values()), a["capacity_rps"] * .6)
+            for name, rate in e["requests_per_second"].items():
+                self.assertAlmostEqual(rate, e["reference_cap_rps"][name] * .6)
         self.assertEqual(churn_trace(a), churn_trace(b))
 
     def test_s5_submitted_context_and_declaration(self):

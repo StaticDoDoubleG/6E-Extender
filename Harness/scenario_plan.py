@@ -2,10 +2,10 @@
 import itertools
 import random
 
-from core import arrival_trace, request_rates
+from core import arrival_trace
 
 
-def plan_churn(plan, settings, solo):
+def plan_churn(plan, settings, rates_for):
     rng = random.Random(f"churn:{plan['seed']}")
     active = list(plan["pods"])
     count = settings["event_count"]
@@ -27,30 +27,40 @@ def plan_churn(plan, settings, solo):
                 rng.shuffle(sources)
             pod = dict(sources.pop(), name=f"arrival-{index // 2 + 1}")
             active.append(pod)
-        rates = request_rates(active, solo, plan["capacity_rps"], plan["rho"])
-        events.append(dict(at_s=at, action=action, pod=pod, requests_per_second=rates))
+        # Each membership is rated against its own reference placement.
+        rates, placement, caps = rates_for(active)
+        events.append(dict(at_s=at, action=action, pod=pod, requests_per_second=rates,
+                           reference_placement=placement, reference_cap_rps=caps))
     plan["events"] = events
     # Observe the final arrival for one further mean interval.
     plan["measure_s"] = at - plan["warmup_s"] + mean
 
 
 def churn_trace(plan):
-    # The offered cluster-wide rate stays fixed at rho 0.6; each membership
-    # change redistributes that rate. Draw arrivals and routing quantiles once
+    # Each membership offers rho * cap_i of its reference placement, so the
+    # cluster-wide rate changes with membership. Draw arrivals at the highest
+    # total and thin them to the current total; routing quantiles are drawn once,
     # so every policy sees the same arrival times, prompts and token counts.
-    offered = sum(plan["requests_per_second"].values())
+    totals = [sum(plan["requests_per_second"].values()),
+              *(sum(e["requests_per_second"].values()) for e in plan["events"])]
+    offered = max(totals)
     duration = plan["warmup_s"] + plan["measure_s"]
     rows = arrival_trace([{"name": "cluster"}], {"cluster": offered}, plan["seed"], duration)
     rng = random.Random(f"routing:{plan['seed']}")
+    thinning = random.Random(f"thinning:{plan['seed']}")
     next_event = 0
     rates = plan["requests_per_second"]
+    kept = []
     for row in rows:
         while next_event < len(plan["events"]) and plan["events"][next_event]["at_s"] <= row["at_s"]:
             rates = plan["events"][next_event]["requests_per_second"]
             next_event += 1
         row["route_quantile"] = rng.random()
+        if thinning.random() >= sum(rates.values()) / offered:
+            continue
         row["pod"] = choose_target(rates, row["route_quantile"])
-    return rows
+        kept.append(row)
+    return kept
 
 
 def choose_target(rates, quantile):

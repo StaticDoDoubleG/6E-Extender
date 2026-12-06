@@ -55,7 +55,7 @@ func replayP2(t *testing.T, p profiles, order []workload) (map[string][]workload
 				t.Fatal(err)
 			}
 			r.host = name
-			r.stranded = strandedAfter(p, nodes, name, work, waiting)
+			r.future = lookahead(p, nodes, name, work, waiting)
 			ranks = append(ranks, r)
 		}
 		if len(ranks) == 0 {
@@ -87,17 +87,17 @@ func TestS5Seed2OrderPlacesEveryPod(t *testing.T) {
 	}
 }
 
-func TestStrandedAfterCountsWaitingPodsThatFitNowhere(t *testing.T) {
+func TestLookaheadCountsWaitingPodsThatFitNowhere(t *testing.T) {
 	p := publishedProfiles(t)
 	nodes := map[string]candidate{
 		"small": {gpuNode: gpuNode{"gtx1050ti", 4096}, gpuSlots: 4, ready: true},
 	}
 	large := workload{model: "qwen2.5-3b", context: 32768}
 	small := workload{model: "qwen2.5-0.5b", context: 4096}
-	if got := strandedAfter(p, nodes, "small", small, []workload{large}); got != 1 {
+	if got := lookahead(p, nodes, "small", small, []workload{large}).stranded; got != 1 {
 		t.Fatalf("a 0.5B Pod on an empty 1050 Ti should strand the waiting 3B Pod, got %d", got)
 	}
-	if got := strandedAfter(p, nodes, "small", large, nil); got != 0 {
+	if got := lookahead(p, nodes, "small", large, nil).stranded; got != 0 {
 		t.Fatalf("a lone 3B Pod fits the 1050 Ti, got %d", got)
 	}
 }
@@ -132,5 +132,64 @@ func TestLoadRanksOverloadBeforeSpeed(t *testing.T) {
 	none := func(model, gpu string, peers []string) (performance, error) { return performance{tps, tpot, 0}, nil }
 	if r, _ := rankCandidate(p, busy, work, none); r.overloads != 0 || r.load != 0 {
 		t.Fatalf("load counted without capacity: %+v", r)
+	}
+}
+
+// finalLoad evaluates every placed Pod against the capacity of its final co-runner set.
+func finalLoad(t *testing.T, p profiles, placed map[string][]workload) (int, float64) {
+	t.Helper()
+	gpus := map[string]string{"gpu-3070": "rtx3070", "gpu-3050": "rtx3050-6g", "gpu-1050ti": "gtx1050ti"}
+	overloads, load := 0, 0.0
+	for node, pods := range placed {
+		for i, work := range pods {
+			var peers []string
+			for j, other := range pods {
+				if j != i {
+					peers = append(peers, other.model)
+				}
+			}
+			slices.Sort(peers)
+			value, _, err := p.speed(work.model, gpus[node], peers)
+			if err != nil {
+				t.Fatal(err)
+			}
+			utilization := work.rate / value.cap
+			if utilization > 1 {
+				overloads++
+			}
+			load = max(load, utilization)
+		}
+	}
+	return overloads, load
+}
+
+// Scheduling orders and request rates of the five P2 runs in data/results/s5-matrix-04.
+// The harness rates give every Pod utilization 0.6 in some feasible placement; the
+// earlier greedy ranking overloaded a 3050 or 1050 Ti Pod in seeds 1, 3, 4 and 5.
+func TestS5Matrix04OrdersAvoidOverload(t *testing.T) {
+	p := publishedProfiles(t)
+	type pod struct {
+		model   string
+		context int
+		rate    float64
+	}
+	seeds := map[int][]pod{
+		1: {{"qwen2.5-0.5b", 4096, 0.3484}, {"qwen2.5-0.5b", 4096, 0.2540}, {"qwen2.5-3b", 32768, 0.3463}, {"qwen2.5-0.5b", 4096, 0.2540}, {"qwen2.5-3b", 32768, 0.2149}, {"qwen2.5-3b", 32768, 0.1416}, {"qwen2.5-1.5b", 4096, 0.3463}, {"qwen2.5-1.5b", 4096, 0.3463}},
+		2: {{"qwen2.5-1.5b", 4096, 0.3463}, {"qwen2.5-0.5b", 4096, 0.3484}, {"qwen2.5-0.5b", 4096, 0.2540}, {"qwen2.5-0.5b", 4096, 0.2540}, {"qwen2.5-3b", 32768, 0.3463}, {"qwen2.5-3b", 32768, 0.2149}, {"qwen2.5-3b", 32768, 0.1416}, {"qwen2.5-1.5b", 4096, 0.3463}},
+		3: {{"qwen2.5-0.5b", 4096, 0.3484}, {"qwen2.5-3b", 32768, 0.3463}, {"qwen2.5-3b", 32768, 0.2149}, {"qwen2.5-1.5b", 4096, 0.3463}, {"qwen2.5-3b", 32768, 0.1416}, {"qwen2.5-0.5b", 4096, 0.2540}, {"qwen2.5-0.5b", 4096, 0.2540}, {"qwen2.5-1.5b", 4096, 0.3463}},
+		4: {{"qwen2.5-3b", 32768, 0.3463}, {"qwen2.5-1.5b", 4096, 0.3463}, {"qwen2.5-3b", 32768, 0.2149}, {"qwen2.5-1.5b", 4096, 0.3463}, {"qwen2.5-3b", 32768, 0.1416}, {"qwen2.5-0.5b", 4096, 0.3484}, {"qwen2.5-0.5b", 4096, 0.2540}, {"qwen2.5-0.5b", 4096, 0.2540}},
+		5: {{"qwen2.5-0.5b", 4096, 0.3484}, {"qwen2.5-3b", 32768, 0.3463}, {"qwen2.5-3b", 32768, 0.2149}, {"qwen2.5-3b", 32768, 0.1416}, {"qwen2.5-0.5b", 4096, 0.2540}, {"qwen2.5-1.5b", 4096, 0.3463}, {"qwen2.5-0.5b", 4096, 0.2540}, {"qwen2.5-1.5b", 4096, 0.3463}},
+	}
+	for seed, pods := range seeds {
+		order := make([]workload, 0, len(pods))
+		for _, x := range pods {
+			order = append(order, workload{model: x.model, context: x.context, rate: x.rate})
+		}
+		placed, pending := replayP2(t, p, order)
+		overloads, load := finalLoad(t, p, placed)
+		t.Logf("seed %d: pending %d overloads %d max utilization %.2f", seed, pending, overloads, load)
+		if pending != 0 || overloads != 0 {
+			t.Errorf("seed %d: pending %d overloads %d placement %v", seed, pending, overloads, placed)
+		}
 	}
 }

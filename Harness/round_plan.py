@@ -1,8 +1,9 @@
 """Build one experiment round without contacting Kubernetes."""
 from collections import defaultdict
+import itertools
 import random
 
-from core import CONFIGS, MODELS, positive_number, request_rates, validate_seeds
+from core import CONFIGS, MODELS, positive_number, validate_seeds
 from pod_template import load_pod_template
 from storage import file_hash, read_json
 
@@ -35,7 +36,56 @@ def profile_capacity(rows, gpus):
                 if set(group) != set(speeds):
                     raise ValueError(f"Incomplete corunner measurements: {gpu} {group}")
                 peaks[gpu] = max(peaks.get(gpu, 0), sum(speeds[m] for m in group))
-    return peaks, {m: groups["rtx3070", (m,)][m] for m in MODELS}
+    return peaks, {m: groups["rtx3070", (m,)][m] for m in MODELS}, dict(groups)
+
+
+# Extender Filter rules: 4 GPU slots, 128 MiB per Pod and 256 MiB per node.
+GPU_MEMORY_MIB = {"rtx3070": 8192, "rtx3050-6g": 6144, "gtx1050ti": 4096}
+GPU_SLOTS, POD_MARGIN_MIB, NODE_MARGIN_MIB = 4, 128, 256
+
+
+def reference_placement(pods, rows, gpus, groups, solo):
+    """Find the feasible placement minimizing max_i w_i / cap_i (w_i = solo rtx3070 cap_rps).
+
+    Feasibility follows the Extender Filter (VRAM with margins, 4 slots, measured
+    corunner group). cap_i is the Pod's cap_rps in its placed group (ctx 4096
+    throughput rows). Ties prefer the larger total cap, then the first found.
+    """
+    vram = {(r["gpu"], r["model"], r["ctx"]): r["vram_mib"] for r in rows if not r["corunners"]}
+    best = None
+    for assignment in itertools.product(range(len(gpus)), repeat=len(pods)):
+        members = [[] for _ in gpus]
+        for pod, index in zip(pods, assignment):
+            members[index].append(pod)
+        caps = {}
+        for gpu, placed in zip(gpus, members):
+            if not placed:
+                continue
+            if gpu not in GPU_MEMORY_MIB or len(placed) > GPU_SLOTS:
+                break
+            used = sum(vram.get((gpu, p["model"], p["ctx"]), float("inf")) + POD_MARGIN_MIB for p in placed)
+            speeds = groups.get((gpu, tuple(sorted(p["model"] for p in placed))))
+            if used > GPU_MEMORY_MIB[gpu] - NODE_MARGIN_MIB or speeds is None:
+                break
+            caps.update((p["name"], speeds[p["model"]]) for p in placed)
+        else:
+            key = (max(solo[p["model"]] / caps[p["name"]] for p in pods), -sum(caps.values()))
+            if best is None or key < best[0]:
+                best = (key, assignment, caps)
+    if best is None:
+        raise ValueError("No Filter-feasible placement for the round's Pods")
+    _, assignment, caps = best
+    placement = {gpu: [p["name"] for p, i in zip(pods, assignment) if gpus[i] == gpu] for gpu in gpus}
+    return placement, {p["name"]: caps[p["name"]] for p in pods}
+
+
+def reference_rates(pods, rows, gpus, groups, solo, rho):
+    """rate_i = rho * cap_i in the reference placement, so every Pod there runs at rho."""
+    positive_number(rho, "rho")
+    if rho > 1 or not pods or len({p["name"] for p in pods}) != len(pods):
+        raise ValueError("Require rho <= 1 and a non-empty list of uniquely named pods")
+    placement, caps = reference_placement(pods, rows, gpus, groups, solo)
+    return {name: rho * cap for name, cap in caps.items()}, placement, caps
 
 
 def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_matrix=False,
@@ -79,7 +129,7 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
         raise ValueError("allowed_nodes must list one distinct Kubernetes node per configured GPU")
     profile = (path.parent / settings["profile"]).resolve()
     rows = read_json(profile)
-    peaks, solo = profile_capacity(rows, gpus)
+    peaks, solo, groups = profile_capacity(rows, gpus)
     warmup = positive_number(settings["warmup_s"], "warmup_s", allow_zero=True)
     # S3 ends one mean interval after its last seeded event.
     measure = 0 if scenario == "S3" else positive_number(settings["measure_s"], "measure_s", allow_zero=scenario == "S1")
@@ -113,13 +163,19 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
     rho = settings["rho"]
     if scenario == "S1" and rho is not None:
         raise ValueError("S1 requires null rho")
-    rates = request_rates(pods, solo, sum(peaks.values()), rho) if scenario != "S1" else {}
+    reference = {}
+    rates = {}
+    if scenario != "S1":
+        rates, placement, caps = reference_rates(pods, rows, gpus, groups, solo, rho)
+        if allowed_nodes:
+            placement = {node: placement[gpu] for node, gpu in zip(allowed_nodes, gpus)}
+        reference = dict(reference_placement=placement, reference_cap_rps=caps)
     plan = dict(execution="plan-only", **{**cluster.public_settings(), "scheduler_name": scheduler},
                 config=config, scenario=scenario, seed=seed, rho=rho, **({"s1_matrix": True} if s1_matrix else {}),
                 **({"s2_matrix": True} if s2_matrix else {}), warmup_s=warmup,
                 measure_s=measure, profile=str(profile), profile_sha256=file_hash(profile),
                 gpu_capacity_rps=peaks, capacity_rps=sum(peaks.values()), pods=pods,
-                requests_per_second=rates, **({"allowed_nodes": allowed_nodes} if allowed_nodes else {}))
+                requests_per_second=rates, **reference, **({"allowed_nodes": allowed_nodes} if allowed_nodes else {}))
 
     if scenario in ("S3", "S5"):
         if not allowed_nodes:
@@ -127,7 +183,7 @@ def plan_round(cluster, path, *, config_override=None, seed_override=None, s1_ma
         plan["node_gpus"] = dict(zip(allowed_nodes, gpus))
     if scenario == "S3":
         from scenario_plan import plan_churn
-        plan_churn(plan, settings, solo)
+        plan_churn(plan, settings, lambda active: reference_rates(active, rows, gpus, groups, solo, rho))
     if scenario == "S5":
         from scenario_plan import b3_overflow_example
         solo_vram = {(r["gpu"], r["model"], r["ctx"]): r["vram_mib"] for r in rows if not r["corunners"]}

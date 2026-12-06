@@ -11,7 +11,7 @@ class ProfileCapacityTests(unittest.TestCase):
         a, b = MODELS[:2]
         rows.extend([dict(gpu="rtx3070", model=a, ctx=4096, corunners=[a, b], cap_rps=6),
                      dict(gpu="rtx3070", model=b, ctx=4096, corunners=[a, a], cap_rps=7)])
-        peaks, solo = profile_capacity(rows, ["rtx3070"])
+        peaks, solo, _ = profile_capacity(rows, ["rtx3070"])
         self.assertEqual(peaks["rtx3070"], 19)
         self.assertEqual(solo[a], 10)
         with self.assertRaisesRegex(ValueError, "Incomplete"):

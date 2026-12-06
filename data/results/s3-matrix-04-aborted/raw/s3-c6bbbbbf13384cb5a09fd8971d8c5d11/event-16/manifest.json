@@ -1,0 +1,130 @@
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "spec": {
+    "restartPolicy": "Never",
+    "containers": [
+      {
+        "name": "llama",
+        "image": "ghcr.io/ggml-org/llama.cpp@sha256:d5ffba7d096ab0236c65dc147d797b4b7658a7e5425634593373635d661bccda",
+        "args": [
+          "-m",
+          "/models/qwen2.5-3b-instruct-q4_k_m.gguf",
+          "-c",
+          "4096",
+          "-np",
+          "4",
+          "-ngl",
+          "all",
+          "--fit",
+          "off",
+          "-fa",
+          "on",
+          "-ub",
+          "512",
+          "--metrics",
+          "--cache-ram",
+          "0",
+          "--host",
+          "0.0.0.0",
+          "--port",
+          "8080"
+        ],
+        "ports": [
+          {
+            "name": "http",
+            "containerPort": 8080
+          }
+        ],
+        "readinessProbe": {
+          "httpGet": {
+            "path": "/health",
+            "port": 8080
+          },
+          "periodSeconds": 2,
+          "failureThreshold": 600
+        },
+        "resources": {
+          "requests": {
+            "cpu": "500m",
+            "memory": "1Gi",
+            "nvidia.com/gpu": 1
+          },
+          "limits": {
+            "memory": "2Gi",
+            "nvidia.com/gpu": 1
+          }
+        },
+        "volumeMounts": [
+          {
+            "name": "models",
+            "mountPath": "/models",
+            "readOnly": true
+          }
+        ]
+      }
+    ],
+    "volumes": [
+      {
+        "name": "models",
+        "persistentVolumeClaim": {
+          "claimName": "model-store"
+        }
+      }
+    ],
+    "schedulerName": "sched-b1",
+    "affinity": {
+      "nodeAffinity": {
+        "requiredDuringSchedulingIgnoredDuringExecution": {
+          "nodeSelectorTerms": [
+            {
+              "matchFields": [
+                {
+                  "key": "metadata.name",
+                  "operator": "In",
+                  "values": [
+                    "gpu-3070"
+                  ]
+                }
+              ]
+            },
+            {
+              "matchFields": [
+                {
+                  "key": "metadata.name",
+                  "operator": "In",
+                  "values": [
+                    "gpu-3050"
+                  ]
+                }
+              ]
+            },
+            {
+              "matchFields": [
+                {
+                  "key": "metadata.name",
+                  "operator": "In",
+                  "values": [
+                    "gpu-1050ti"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "metadata": {
+    "name": "s3-c6bbbbbf13384cb5a09fd8971d8c5d11-arrival-16",
+    "namespace": "exp",
+    "labels": {
+      "app": "serving",
+      "model": "qwen2.5-3b",
+      "harness-run": "s3-c6bbbbbf13384cb5a09fd8971d8c5d11"
+    },
+    "annotations": {
+      "fdda.io/request-rate": "0.14166"
+    }
+  }
+}

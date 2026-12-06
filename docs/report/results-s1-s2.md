@@ -2,6 +2,17 @@
 
 - 실행: S1 `data/results/s1-matrix-01`(50회), S2 `data/results/s2-matrix-01`(100회, 2026-11-23~24). 구성 B1·B2·B3·P1·P2 × 시드 1~5, 관리자 kubeconfig, 실제 GPU(3070·3050·1050 Ti).
 - 집계: 시드 5회 평균, 95% 신뢰구간은 t(0.975, 4) = 2.776 기준.
+- 재측정(2026-12-03~): 아래 본문은 아직 위 이전 실행 기준이며, 재측정이 끝나면 교체한다.
+
+  | 시나리오 | 결과 폴더 | Extender 이미지 | NVIDIA 드라이버 |
+  |---|---|---|---|
+  | 프로파일 | `data/profiles/profile.json` | – | 580.178.04 |
+  | S1 | `s1-matrix-02` | `sha256:e5bf81f9…1179068` | 580.178.04 |
+  | S5 | `s5-matrix-05` | `sha256:ef3bd77f…c12152` | 580.178.04 |
+  | S3 | `s3-matrix-05` | `sha256:ef3bd77f…c12152` | 580.196.07 |
+  | S2 | `s2-matrix-04` | `sha256:ef3bd77f…c12152` | 580.196.07 |
+
+  2026-12-04 15:10 무인 업데이트가 gpu-3050 드라이버만 올려 S3(`s3-matrix-04`)가 중단됐다. 세 노드를 580.196.07로 맞추고 측정 종료까지 드라이버 패키지를 고정(`apt-mark hold`)한 뒤 S3를 처음부터 다시 실행했다. 같은 580 계열의 패치 차이라 S1·S5는 재측정하지 않았다. 중단·폐기한 실행은 `*-aborted` 폴더에 보관한다.
 - 사후 계산: G6 `Harness/node_utilization.py` → `utilization.csv`, G8 `Harness/tpot_mape.py` → `tpot_mape.csv`.
 
 ## 목표 판정 요약
