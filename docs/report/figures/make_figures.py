@@ -195,7 +195,7 @@ def fig_s2_violation():
     grouped(svg, list(S2), CONFIGS, values, scale, errors,
             labels=lambda g, s: f"{values[g][s]:.3f}" if s == "P2" else None)
     svg.legend([(c, COLOR[c]) for c in CONFIGS])
-    svg.text(L, H - 20, "SLO: TTFT 2 s 이하 그리고 TPOT 100 ms 이하. ρ는 기준 배치에서 파드별 이용률.", 13)
+    svg.text(L, H - 20, "SLO: TTFT 3 s 이하 그리고 TPOT 100 ms 이하. ρ는 기준 배치에서 파드별 이용률.", 13)
     svg.save("fig14-s2-violation.svg")
 
 
