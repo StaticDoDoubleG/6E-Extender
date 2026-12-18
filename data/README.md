@@ -9,7 +9,7 @@
 
 | 위치 | 내용 | 만드는 사람 | 쓰는 사람 |
 |---|---|---|---|
-| `profiles/profile.json` | 프로파일 표 (약속 B) | 강윤원 | 이도원, 조보연 |
+| `profiles/profile.json` | 프로파일 표 (약속 B) | 최준원 | 이도원, 조보연 |
 | `profiles/profile.example.json` | 프로파일 표 형식 예시 | | 전원 |
 | `results/summary.csv` | 회차별 결과 요약 (1회차 = 1행) | 조보연 | 전원 |
 | `results/summary.example.csv` | 요약 형식 예시 | | 조보연 |

@@ -36,8 +36,8 @@
 
 | 받는 것 | 주는 사람 | 개발 중에는 |
 |---|---|---|
-| 프로파일 표 (약속 B) | 강윤원 | `Contracts/sample_profile.json` |
-| 서버 실행 인자 (약속 A) | 강윤원 | `Contracts/README.md` |
+| 프로파일 표 (약속 B) | 최준원 | `Contracts/sample_profile.json` |
+| 서버 실행 인자 (약속 A) | 최준원 | `Contracts/README.md` |
 | 접속 권한, 보조 스케줄러용 ServiceAccount | 최준원 | k3d에서는 불필요 |
 
 | 주는 것 | 받는 사람 |

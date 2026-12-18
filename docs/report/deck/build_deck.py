@@ -17,14 +17,19 @@ from pptx.util import Inches, Pt
 ROOT = Path(__file__).resolve().parents[3]
 OUT = Path(__file__).resolve().parent / "final-report.pptx"
 
-FONT = "맑은 고딕"
-NAVY = RGBColor(0x14, 0x23, 0x38)
-INK = RGBColor(0x19, 0x19, 0x19)
-INK2 = RGBColor(0x5A, 0x5F, 0x66)
-LINE = RGBColor(0xD9, 0xDD, 0xE2)
-TINT = RGBColor(0xEE, 0xF2, 0xF6)
+# 중간발표(2026-10-28) 양식: 미색 배경, 짙은 남회색 제목, 파란 강조, 흰 카드에 얇은 테두리
+FONT = "Noto Sans KR"
+BG = RGBColor(0xF7, 0xF5, 0xF0)
+NAVY = RGBColor(0x1F, 0x2A, 0x37)
+INK = RGBColor(0x1F, 0x2A, 0x37)
+INK2 = RGBColor(0x5B, 0x63, 0x6E)
+LINE = RGBColor(0xE2, 0xE0, 0xDA)
+TINT = RGBColor(0xFF, 0xFF, 0xFF)     # 카드: 흰 바탕 + LINE 테두리
+HEAD = RGBColor(0xE6, 0xEA, 0xF2)     # 표 머리줄
+BAND = RGBColor(0xFB, 0xFA, 0xF7)     # 표 줄무늬
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
-GREEN = RGBColor(0x1E, 0x8E, 0x5A)   # 제안 방식 강조
+BLUE = RGBColor(0x2F, 0x4F, 0xA8)
+GREEN = BLUE                           # 제안 방식 강조(중간발표의 파란 강조색)
 RED = RGBColor(0xC0, 0x39, 0x2B)
 CFG = {"B1": "257DE0", "B2": "F47230", "B3": "00B894", "P1": "F2A600", "P2": "E0528F"}
 CONFIGS = list(CFG)
@@ -83,13 +88,15 @@ def bullets(slide, x, y, w, h, items, size=16, gap=8):
     return box
 
 
-def rect(slide, x, y, w, h, fill=TINT, line=None, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.08):
+def rect(slide, x, y, w, h, fill=TINT, line=None, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05):
     s = slide.shapes.add_shape(shape, Inches(x), Inches(y), Inches(w), Inches(h))
     s.fill.solid()
     s.fill.fore_color.rgb = fill
+    if line is None and fill == TINT:
+        line = LINE
     if line:
         s.line.color.rgb = line
-        s.line.width = Pt(1.25)
+        s.line.width = Pt(1.0)
     else:
         s.line.fill.background()
     s.shadow.inherit = False
@@ -117,7 +124,7 @@ def arrow(slide, x1, y1, x2, y2, color=INK2):
     return c
 
 
-def table(slide, x, y, w, rows, widths=None, size=13, row_h=0.4, highlight=None, header_fill=NAVY):
+def table(slide, x, y, w, rows, widths=None, size=13, row_h=0.4, highlight=None, header_fill=HEAD):
     nr, nc = len(rows), len(rows[0])
     shape = slide.shapes.add_table(nr, nc, Inches(x), Inches(y), Inches(w), Inches(row_h * nr))
     t = shape.table
@@ -147,12 +154,18 @@ def table(slide, x, y, w, rows, widths=None, size=13, row_h=0.4, highlight=None,
             cell.fill.solid()
             if r == 0:
                 cell.fill.fore_color.rgb = header_fill
-                run.font.color.rgb = WHITE
+                run.font.color.rgb = NAVY
             else:
                 hl = highlight(r, c) if highlight else None
-                cell.fill.fore_color.rgb = hl or (WHITE if r % 2 else TINT)
+                cell.fill.fore_color.rgb = hl or (WHITE if r % 2 else BAND)
                 run.font.color.rgb = INK
     return t
+
+
+def paint_bg(s, color=BG):
+    bg = s.background.fill
+    bg.solid()
+    bg.fore_color.rgb = color
 
 
 def new_slide(title, message=None, dark=False):
@@ -163,16 +176,19 @@ def new_slide(title, message=None, dark=False):
         bg.solid()
         bg.fore_color.rgb = NAVY
         return s
+    paint_bg(s)
     page += 1
-    text(s, 0.6, 0.45, 11.2, 0.7, title, 30, NAVY, True)
+    text(s, 0.6, 0.5, 11.6, 0.7, title, 30, NAVY, True)
     if message:
-        text(s, 0.6, 1.15, 12.1, 0.5, message, 16, INK2)
-    text(s, 12.2, 7.0, 0.6, 0.3, str(page), 11, INK2, align=PP_ALIGN.RIGHT)
+        text(s, 0.6, 1.25, 12.1, 0.5, message, 15, INK2)
+    text(s, 12.1, 6.95, 0.7, 0.3, f"{page:02d}", 11, INK2, align=PP_ALIGN.RIGHT)
     return s
 
 
 def section_tag(slide, label):
-    text(slide, 0.6, 0.18, 8, 0.3, label, 11, GREEN, True)
+    import re
+    label = re.sub(r"^\d+\.\s*", "", label)
+    text(slide, 0.6, 0.22, 8, 0.3, f"{page:02d} · {label}", 11, BLUE, True)
 
 
 def style_chart(chart, legend=True, size=12):
@@ -225,16 +241,18 @@ def notes(slide, s):
 
 
 # ---------------------------------------------------------------- 표지
-s = new_slide("", dark=True)
-text(s, 0.9, 1.7, 11.5, 0.5, "졸업프로젝트1 최종 보고", 18, RGBColor(0x9F, 0xD8, 0xB9), True)
-text(s, 0.9, 2.3, 11.5, 1.8, ["소비자용 GPU 시분할 환경을 위한", "VRAM·성능 인지형 SLM 추론 Pod 스케줄러"], 38, WHITE, True)
-text(s, 0.9, 4.6, 11.5, 0.4, "팀원: 최준원(팀장) · 이도원 · 강윤원 · 조보연", 18, WHITE)
-text(s, 0.9, 5.05, 11.5, 0.4, "지도교수: [지도교수]   |   2026-12-18", 16, RGBColor(0xB8, 0xC4, 0xD2))
-text(s, 0.9, 6.6, 11.5, 0.4, "본 프로젝트는 건국대학교 컴퓨터공학부 졸업프로젝트1의 결과물임", 12, RGBColor(0xB8, 0xC4, 0xD2))
+s = prs.slides.add_slide(BLANK)
+paint_bg(s)
+text(s, 0.9, 2.05, 11.5, 0.4, "졸업프로젝트1 최종발표 · 2026.12.18", 15, BLUE, True)
+text(s, 0.9, 2.55, 11.5, 0.45, "소비자용 GPU 시분할 환경을 위한", 19, INK2)
+text(s, 0.9, 3.15, 11.5, 1.8, ["VRAM·성능 인지형", "SLM 추론 Pod 스케줄러"], 44, NAVY, True)
+text(s, 0.9, 5.15, 8, 0.7, ["최준원(팀장) 202211390 · 이도원 202211332", "조보연 202211377"], 15, INK2)
+text(s, 8.9, 5.5, 3.5, 0.35, "지도교수 하영국", 15, BLUE, align=PP_ALIGN.RIGHT)
 
 # ---------------------------------------------------------------- 목차
 s = prs.slides.add_slide(BLANK)
-text(s, 0.6, 0.45, 11, 0.7, "목차", 30, NAVY, True)
+paint_bg(s)
+text(s, 0.6, 0.5, 11, 0.7, "목차", 30, NAVY, True)
 toc = [("1", "프로젝트 개요 및 목표", "개요 · 문제 · 목표 · 중간 대비 변경"),
        ("2", "팀원별 소개 및 역할", ""),
        ("3", "요구사항 분석", "기능 · 비기능 요구사항과 충족 결과"),
@@ -318,20 +336,19 @@ table(s, 0.6, 1.9, 12.1, [
     [1.2, 2, 3, 3.6], 13, 0.85)
 
 # ---------------------------------------------------------------- 5. 팀원
-s = new_slide("팀원별 소개 및 역할", "역할 사이 약속(Contracts)을 먼저 고정해 네 명이 서로 기다리지 않고 동시에 개발했다")
+s = new_slide("팀원별 소개 및 역할", "역할 사이 약속(Contracts)을 먼저 고정해 세 명이 서로 기다리지 않고 동시에 개발했다")
 section_tag(s, "2. 팀원별 소개 및 역할")
-team = [("최준원 (팀장)", "인프라", ["PVE VM·GPU 패스스루", "WireGuard, k3s 3노드", "시분할·GPU Feature Discovery", "Prometheus(NVML 지표)"]),
-        ("강윤원", "서빙·프로파일러", ["llama.cpp 서빙 템플릿", "VRAM·처리량·처리 용량 측정", "157행 프로파일 테이블"]),
+team = [("최준원 (팀장)", "인프라·서빙·프로파일러", ["PVE VM·GPU 패스스루", "WireGuard, k3s 3노드", "시분할·GFD·Prometheus", "llama.cpp 서빙 템플릿", "VRAM·처리량·처리 용량 측정", "157행 프로파일 테이블"]),
         ("이도원", "스케줄러", ["extender Filter·Prioritize·Bind", "영속 장부·재시작 복구", "단위 테스트, 스케줄러 설정"]),
         ("조보연", "평가", ["Pod 배포기·부하 생성기", "시나리오 자동 실행", "통계 판정·결과 분석"])]
 for i, (name, role, items) in enumerate(team):
-    x = 0.6 + i * 3.1
-    rect(s, x, 2.0, 2.85, 4.4, TINT)
+    x = 0.6 + i * 4.1
+    rect(s, x, 2.0, 3.85, 4.4, TINT)
     circ = rect(s, x + 0.25, 2.25, 0.8, 0.8, NAVY, shape=MSO_SHAPE.OVAL)
     text(s, x + 0.25, 2.25, 0.8, 0.8, name[0], 22, WHITE, True, PP_ALIGN.CENTER, MSO_ANCHOR.MIDDLE)
-    text(s, x + 0.25, 3.25, 2.4, 0.4, name, 17, INK, True)
-    text(s, x + 0.25, 3.65, 2.4, 0.35, role, 14, GREEN, True)
-    bullets(s, x + 0.25, 4.15, 2.45, 2.2, items, 13, 4)
+    text(s, x + 0.25, 3.25, 3.4, 0.4, name, 17, INK, True)
+    text(s, x + 0.25, 3.65, 3.4, 0.35, role, 14, GREEN, True)
+    bullets(s, x + 0.25, 4.15, 3.4, 2.2, items, 13, 4)
 
 # ---------------------------------------------------------------- 6. 요구사항
 s = new_slide("요구사항 분석", "기능 요구사항 8개를 모두 구현했고, 비기능 요구사항의 수치 기준을 실험으로 확인했다")
@@ -627,8 +644,8 @@ table(s, 0.6, 1.9, 7.2, [
 text(s, 0.6, 5.1, 7.2, 1.5, ["같은 S5 조건 P2 위반율: 0.07~0.36 → 0.05~0.07",
                              "측정 중 드라이버 패치 갱신: 재측정 차이 수 % 수준으로 비교 영향 거의 없음"], 14, INK2)
 card(s, 8.2, 1.9, 4.5, 4.9, "남은 한계", [
-    "포화 직전 균등 배분: 처리 용량을 동시 4개 포화로 측정해 무작위 도착보다 높음 → 축소 ρ 0.9에서 함께 넘침",
-    "재배치 부재: S3에서 놓인 Pod를 옮기지 않아 배치가 점점 기준에서 멀어짐",
+    "여유 없는 배치: 처리 용량은 요청이 빈틈없이 들어올 때의 최대치 → 무작위 도착에서 90%를 채우면 대기열 급증, 축소 ρ 0.9에서 P2가 기준선보다 나쁨(0.663 대 0.55)",
+    "재배치 부재: 놓인 Pod를 옮기지 않음 → S3 개선폭이 S5보다 작음(0.206 대 0.061)",
     "노드 균형(G6)과의 충돌",
     "TTFT가 클라이언트 타임아웃 30초에 잘림"], size=13)
 

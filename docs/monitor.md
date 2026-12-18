@@ -24,7 +24,6 @@
 
 | 이름 | 역할 | VPN 고정 IP | 전달받는 kubeconfig 파일 | 기본 네임스페이스 | 공용 실험 네임스페이스 | Grafana ID |
 |---|---|---|---|---|---|---|
-| **강윤원** | 추론 서빙 (`serving`) | `10.62.45.44` | `kubeconfig-serving.yaml` | `team-serving` | `exp` | `gang-yoonwon` |
 | **이도원** | 스케줄링 (`sched`) | `10.62.45.42` | `kubeconfig-sched.yaml` | `team-sched` | `exp` | `lee-dowon` |
 | **조보연** | 벤치마크/평가 (`eval`) | `10.62.45.43` | `kubeconfig-eval.yaml` | `team-eval` | `exp` | `jo-boyeon` |
 | **최준원** | 클러스터 관리자 (`admin`) | `10.62.45.41` | `kubeconfig-admin.yaml` | `default` (전체) | `exp` | `admin` |
@@ -157,7 +156,7 @@ kubectl port-forward pod/llama-1050ti 8080:8080
 ## 5. Grafana GPU 실시간 모니터링 (`http://10.77.50.11:3000`)
 
 1. VPN이 켜진 상태에서 웹 브라우저로 **`http://10.77.50.11:3000`** 에 접속합니다.
-2. 전달받은 본인의 Grafana ID(`gang-yoonwon`, `lee-dowon`, `jo-boyeon`)와 비밀번호로 로그인합니다.
+2. 전달받은 본인의 Grafana ID(`lee-dowon`, `jo-boyeon`)와 비밀번호로 로그인합니다.
 3. 로그인 즉시 홈 화면에 **`FDDA k3s 3-Node GPU Cluster Overview (3070 / 3050 / 1050 Ti)`** 대시보드가 자동으로 표시됩니다.
    - **상단 게이지/상태 패널**: 3개 노드(`gpu-3070`, `gpu-3050`, `gpu-1050ti`)의 실시간 GPU 사용률(%) 및 VRAM 사용량/총량(MiB)
    - **중단 시계열 그래프**: 3개 노드의 시간대별 GPU 사용률 추이 및 VRAM 사용량 추이 (15초 주기 자동 갱신)

@@ -11,7 +11,7 @@
 | 폴더 | 담당 | 만드는 것 | 지시서 |
 |---|---|---|---|
 | `Deploy/` | 최준원 | ① 클러스터(GPU 3장 k3s, 시분할, 모니터링, 접속 권한) | [Deploy/README.md](Deploy/README.md) |
-| `Profiler/` | 강윤원 | ② 프로파일러(모델×GPU별 VRAM·속도 표), 모델 서버 설정 | [Profiler/README.md](Profiler/README.md) |
+| `Profiler/` | 최준원 | ② 프로파일러(모델×GPU별 VRAM·속도 표), 모델 서버 설정 | [Profiler/README.md](Profiler/README.md) |
 | `Extender/` | 이도원 | ③ 스케줄러 extender(Filter·Prioritize·Bind), 비교용 스케줄러 3개 | [Extender/README.md](Extender/README.md) |
 | `Harness/` | 조보연 | ④ 실험 자동화, 통계·그래프 | [Harness/README.md](Harness/README.md) |
 | `Contracts/` | 전원 | 역할 사이 약속 A·B·C (실행 인자, 프로파일 표, 스케줄러 이름) | [Contracts/README.md](Contracts/README.md) |
@@ -35,8 +35,8 @@
 ```
 
 ## 역할 관계
-- **A. 서버 실행 인자**: 강윤원 → 이도원·조보연
-- **B. 프로파일 표**: 강윤원 → 이도원·조보연
+- **A. 서버 실행 인자**: 최준원 → 이도원·조보연
+- **B. 프로파일 표**: 최준원 → 이도원·조보연
 - **C. 스케줄러 이름 5개**: 이도원 → 조보연
 
 약속이 있으면 서로 기다리지 않고 **가짜 값으로 동시에 개발**할 수 있음.

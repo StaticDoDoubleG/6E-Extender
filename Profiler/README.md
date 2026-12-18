@@ -1,7 +1,7 @@
 # Profiler: 서빙·프로파일러 지시서
 
-- 담당: **강윤원**
-- 질문·접속 문제: 최준원 (인프라) / 약속(Contracts) 변경은 4명 합의
+- 담당: **최준원**
+- 질문·접속 문제: 최준원 (인프라) / 약속(Contracts) 변경은 3명 합의
 - 작업 위치: 클러스터 네임스페이스 `team-serving`, 이 폴더(`Profiler/`)
 - 읽는 순서: 0 → 1 → 2 → 3(이번 주 항목) 순으로 읽고, 막히면 6장을 참조. **처음부터 끝까지 이해하고 시작할 필요는 없으니 필요하면 LLM의 도움을 받을 것.** 주차별로 필요한 부분만 읽을 것.
 
@@ -9,16 +9,16 @@
 
 ## 0. 이걸 꼭 보시오.
 
-### 강윤원이 만드는 것
+### 만드는 것
 **프로파일 표 1개**. "모델 A를 GPU B에 올리면 VRAM을 몇 MiB 쓰고, 얼마나 빠르고, 다른 모델과 같이 돌면 얼마나 느려지는가"를 숫자로 적은 표.
 
 이 표가 있어야 이도원(스케줄러)이 "이 GPU에는 못 올린다 / 이 GPU가 더 빠르다"를 판단하고, 조보연(평가)이 실험 부하를 계산함. 즉 **팀 전체가 이 표에 의존함.**
 
-### 강윤원이 만들지 않는 것
-- 스케줄러(이도원), 실험 자동화·그래프(조보연), 클러스터·VPN·모니터링 구축(최준원)
+### 만들지 않는 것
+- 스케줄러(이도원), 실험 자동화·그래프(조보연), 클러스터·VPN·모니터링 구축(`Deploy/`)
 - 모델이 답을 잘하는지는 평가하지 않음. 오직 **메모리와 속도**만 잴 것.
 
-### 강윤원이 하는 일 3가지
+### 하는 일 3가지
 1. **서버 설정**: llama.cpp 모델 서버를 팀이 정한 고정 인자로 파드로 띄우는 YAML을 만듦.
 2. **측정 프로그램**: 서버를 띄우고, 부하를 걸고, VRAM과 속도를 재서 파일에 기록하는 Python 프로그램을 만듦.
 3. **표 완성**: 측정 결과를 약속 B 형식으로 저장하고, 실제값과 맞는지 검증.
@@ -41,7 +41,7 @@
 
 ### 1.1 컨테이너와 파드(Pod)
 - 파드는 쿠버네티스가 띄우는 실행 단위. 이 프로젝트에서는 **모델 서버 1개 = 파드 1개**라고 간주할 것.
-- 강윤원이 만드는 모든 서버는 파드 YAML로 정의.
+- 여기서 만드는 모든 서버는 파드 YAML로 정의.
 - 모르겠으면 읽어라! [Pods](https://kubernetes.io/docs/concepts/workloads/pods/) 
 
 ### 1.2 kubectl 기본 명령
@@ -59,7 +59,7 @@ kubectl delete pod <파드>               # 지우기
 
 ### 1.3 네임스페이스와 kubeconfig
 - 네임스페이스는 클러스터 안의 "내 방"이고, kubeconfig는 접속 정보 파일.
-- 강윤원은 `team-serving` 방에서만 일. 다른 방은 보거나 만들 수 없을거고 조작할 수도 없겠지만 만일 불온한 행동을 보인다면 끔찍한 결말을 맞이할 것.
+- 서빙·프로파일러 작업은 `team-serving` 방에서만 함. 다른 방은 보거나 만들 수 없음.
 - 모르겠으면 읽어라! [Namespaces](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/) (앞부분 개요만), [kubeconfig로 클러스터 접근 구성](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/)
 - **kubeconfig 파일과 WireGuard 설정 파일은 절대 git에 올리지 마라.** (팀장이 직접 줄 것.)
 
@@ -73,11 +73,11 @@ kubectl delete pod <파드>               # 지우기
 - GPU 한 장을 `replicas`개의 가상 칸으로 광고해서 파드 여러 개가 번갈아 쓰게 하는 기능. **메모리는 나눠 주지 않음.**
 - 같은 GPU에 파드가 여러 개 올라가는 모든 상황의 전제다. VRAM 합이 넘치면 나중 파드가 뒤짐.
 - 모르겠으면 읽어라! [NVIDIA k8s-device-plugin](https://github.com/NVIDIA/k8s-device-plugin) 
-- 설정은 팀장이 한다. 강윤원은 개념만 알면 된다.
+- 설정은 인프라 작업(`Deploy/`)에서 하고, 여기서는 개념만 알면 된다.
 
 ### 1.6 llama.cpp 서버 (가장 중요)
 - GGUF 모델 파일을 읽어 HTTP로 문장을 생성해 주는 서버(`llama-server`).
-- 강윤원이 측정하는 대상 그 자체.
+- 프로파일러가 측정하는 대상 그 자체.
 - 모르겠으면 읽어라! [llama.cpp 서버 README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
   - 읽을 부분: 옵션 목록(`-m`, `-c`, `-np`, `-ngl`, `-fa`, `-ub`, `--metrics`), `POST /completion`과 응답의 `timings` 필드, `GET /health`, `GET /metrics`
 - **명세서에서 정한 고정 인자다.**
@@ -131,7 +131,7 @@ KV 총량 = 토큰당 KV 크기 × L
 
 ### 1.10 GPU 메모리 읽는 법
 - `nvidia-smi`는 **GPU가 있는 VM 안에서**만 쓸 수 있음. 팀원은 VM에 접속하지 못할 것.
-- 그래서 프로세스별 VRAM은 팀장이 클러스터에 설치하는 **GPU 지표 수집기**가 Prometheus로 내보내고, 강윤원은 Prometheus에서 읽는다.
+- 그래서 프로세스별 VRAM은 인프라 작업에서 클러스터에 설치하는 **GPU 지표 수집기**가 Prometheus로 내보내고, 프로파일러는 Prometheus에서 읽는다.
 - 읽을 곳
   - [nvidia-smi 문서](https://docs.nvidia.com/deploy/nvidia%2Dsmi/index.html) (`--query-compute-apps`, `--query-gpu`, `--format=csv`가 무슨 뜻인지 정도는 봐라.)
   - [Prometheus 쿼리 API](https://prometheus.io/docs/prometheus/latest/querying/api/) (`/api/v1/query`: 값 한 번 읽어라.)

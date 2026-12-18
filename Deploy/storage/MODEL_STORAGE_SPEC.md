@@ -82,7 +82,7 @@ spec:
 
 ### 방식 B: 동적 프로비저닝 (`storageClassName: local-path`) 사용 (노드별 개별 PVC 생성 시)
 
-강윤원 님의 프로파일러(`profiler-models-3070` 등)처럼 팀원이 직접 노드별 PVC를 동적으로 생성해 사용하는 방식도 그대로 지원됩니다.
+프로파일러(`profiler-models-3070` 등)처럼 노드별 PVC를 동적으로 생성해 사용하는 방식도 그대로 지원됩니다.
 - **StorageClass 이름**: `local-path` (기본 StorageClass)
 - **접근 모드**: `ReadWriteOnce`
 - **동작 방식**: `WaitForFirstConsumer`로 동작하므로, 해당 PVC를 마운트하는 첫 번째 파드의 `nodeSelector`에 지정된 노드의 `/var/lib/rancher/k3s/storage/` 하위에 볼륨이 생성되고 해당 노드에 고정됩니다.

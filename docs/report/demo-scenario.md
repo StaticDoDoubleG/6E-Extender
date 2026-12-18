@@ -15,7 +15,7 @@
 | 3 | 1:40–2:40 | 스케줄러 구성 | `kubectl get pods -n <스케줄러 네임스페이스>`(sched-b1~p2, extender), 프로파일 ConfigMap 일부 | 비교용 스케줄러 3개와 extender, 실측 프로파일 157행 |
 | 4 | 2:40–4:40 | B3: 선언값 노후화 | S5 Pod 8개를 `sched-b3`로 배포 → `kubectl get pods -o wide -w` → 3050에 3B 2개, Pod 상태·로그의 CUDA out of memory, Grafana 3050 VRAM이 용량에 붙음 | B3는 3B를 2372 MiB로 선언하지만 컨텍스트 32768에서 실제 약 3.2 GiB라 3050이 넘친다 |
 | 5 | 4:40–5:10 | 정리 | Pod 삭제, VRAM 0으로 복귀 | 다음 구성을 같은 조건에서 시작한다 |
-| 6 | 5:10–7:40 | P2: 제안 방식 | 같은 Pod 8개를 `sched-p2`로 배포 → 8개 모두 Running, 노드별 배치(3070 6490 · 3050 4278 · 1050 Ti 3130 MiB), extender 로그에서 Filter 제외 사유와 Prioritize 점수 | 실행 인자에서 VRAM을 계산해 넘치는 노드를 빼고, 대기 Pod까지 고려해 과부하 없는 노드를 고른다 |
+| 6 | 5:10–7:40 | P2: 제안 방식 | 같은 Pod 8개를 `sched-p2`로 배포 → 8개 모두 Running, 노드별 배치(3070 6490 · 3050 4278 · 1050 Ti 3130 MiB) (Filter·Prioritize 설명은 편집 때 그림으로) | 실행 인자에서 VRAM을 계산해 넘치는 노드를 빼고, 대기 Pod까지 고려해 과부하 없는 노드를 고른다 |
 | 7 | 7:40–8:50 | 부하 응답 | 하네스로 짧은 부하(1~2분)를 걸고 요청 결과 요약(TTFT·TPOT, SLO 위반율) | P2 배치에서는 요청 대부분이 SLO 안에서 처리된다 |
 | 8 | 8:50–9:30 | extender 지표 | `/metrics`의 요청 처리 시간 | 결정 시간은 수십 ms, 목표 100 ms 안 |
 | 9 | 9:30–10:00 | 정리 | 결과 그래프(`figures/fig11-oom.svg`, `fig16-s3-s5-violation.svg`) | 200회 실험 결과 요약: OOM 0, S5 위반율 0.061 |

@@ -36,7 +36,7 @@
 | 받는 것 | 주는 사람 | 개발 중에는 |
 |---|---|---|
 | 스케줄러 이름 5개 (약속 C) | 이도원 | 이름만 있으면 되므로 바로 사용 |
-| 프로파일 표 (약속 B) | 강윤원 | `Contracts/sample_profile.json` |
+| 프로파일 표 (약속 B) | 최준원 | `Contracts/sample_profile.json` |
 | B2 노드 설정 전환 스크립트, B3 `fdda.io/vram-mib` 광고 | 최준원 | 가짜 호출(아무 일도 안 하는 함수)로 대체. 실제 호출: `Deploy/scripts/switch-timeslicing-mode.sh b2` / `b1`(B2 전후), `Deploy/scripts/patch-b3-vram.sh apply` / `remove`(B3 전후, 기본 키 `fdda.io/vram-mib`). `exp`가 빈 상태에서 부르고, 종료 코드가 0이 아니면 그 구성을 진행하지 않는다 |
 
 | 주는 것 | 받는 사람 |

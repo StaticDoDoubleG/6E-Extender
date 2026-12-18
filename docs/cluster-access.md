@@ -1,7 +1,7 @@
 # 클러스터 접근 구성 및 팀원 접근 안내
 
 - 인프라 담당: 최준원
-- 서빙·프로파일러: 강윤원 (`team-serving`) / 스케줄러: 이도원 (`team-sched`) / 평가: 조보연 (`team-eval`)
+- 서빙·프로파일러: 최준원 (`team-serving`) / 스케줄러: 이도원 (`team-sched`) / 평가: 조보연 (`team-eval`)
 - 원칙: 클러스터는 외부에 공개하지 않는다. 팀원은 WireGuard로 들어와 쿠버네티스 API와 Grafana만 쓴다. PVE, 호스트, VM, SSH에는 접근하지 않는다.
 
 ---
