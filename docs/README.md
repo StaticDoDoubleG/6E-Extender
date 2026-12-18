@@ -17,12 +17,6 @@
 | 절차 | [`cluster-access.md`](cluster-access.md) | 클러스터 접근 구성(1부 인프라 체크리스트)과 팀원 접속 안내(2부) | 최준원 |
 | 절차 | [`prebuild-repro.md`](prebuild-repro.md) | 3070·3050 선행 구축과 F1~F3 재현 측정 | 최준원 |
 | 절차 | [`network-build.md`](network-build.md) | 격리 가상망(SDN VXLAN)과 VPN 전용 통신 구축 지시서. `cluster-access.md` 1.3과 `prebuild-repro.md` 4장의 WireGuard 절차를 대체 | 최준원 |
-| 보고 | [`report/midterm-outline-sep.md`](report/midterm-outline-sep.md) | 중간보고서 구성안 (9월 제안 발표에서 주제를 바꾼 경과 포함, **현재 기준판**) | 전원 |
-| 보고 | [`report/midterm-outline.md`](report/midterm-outline.md) | 중간보고서 구성안 초기판 (참고용) | 전원 |
-| 보고 | [`report/midterm-script.md`](report/midterm-script.md) | 중간발표 임시 대본(25장, 약 14분 20초)과 예상 질문 짧은 답 | 전원 |
-| 보고 | [`report/midterm-qna.md`](report/midterm-qna.md) | 중간발표 예상 비판과 답변, 실측 근거, 출처 | 전원 |
-| 보고 (작성 예정) | `report/test-plan-result.md` | 테스트 계획서·결과서. 정량 목표 G1~G9 판정표 포함 | 조보연 |
-| 보고 (작성 예정) | `report/demo-scenario.md` | 시연 영상 시나리오: 실측 그래프와 k3d 실시간 시연 순서 | 전원 |
 
 ### 문서별 쓰임
 
@@ -35,7 +29,6 @@
 | 로컬 기능 검증 결과와 아직 검증하지 않은 범위 | [`VALIDATION.md`](../Extender/docs/VALIDATION.md) |
 | 클러스터에 어떻게 접속하는지 | `cluster-access.md` 2부 |
 | 클러스터를 어떻게 만들었는지 | `prebuild-repro.md`, `network-build.md` |
-| 교수님 질문에 어떻게 답하는지 | `report/midterm-qna.md` |
 
 ---
 
@@ -50,7 +43,6 @@ docs/
   cluster-access.md    # 클러스터 접근 구성 및 팀원 안내
   prebuild-repro.md    # 3070·3050 선행 구축 및 재현 측정
   network-build.md     # 격리 가상망·VPN 구축 지시서
-  report/              # 중간보고서 구성안, 발표 대본, 질의응답, (예정) 테스트 계획서·결과서
   images/              # 문서에 쓰는 그림 (파일 이름에 문서 이름을 붙일 것)
 ```
 
